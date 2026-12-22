@@ -262,12 +262,12 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
     H = {
         "redondo": [(.015, a, .03)],
         "pico": [(.0, a, .03)],
-        "alto": [(.055, a * .5, .035), (.13, a, .035)],
+        "alto": [(.075, a * .5, .035), (.165, a, .035)],
         "cisne": [(.05, a * .5, .03), (.12, a, .03), (.185, a * .92, .07), (.19, a * .25, .08)],
-        "camisa": [(.045, a * .5, .03), (.10, a, .03), (.155, a * .8, .075), (.26, -a * .15, .09)],
+        "camisa": [(.045, a * .5, .03), (.10, a, .03), (.165, a * .75, .075), (.235, -a * .75, .085)],
         "capucha": [(.06, .05, .04), (.14, .09, .05), (.20, .07, .09), (.22, -.01, .10), (.20, -.08, .10), (.15, -.10, .085)],
     }
-    DETRAS = {"capucha": [(.12, .06, .04), (.28, .12, .05), (.42, .10, .09), (.48, -.05, .12), (.42, -.24, .12), (.28, -.33, .09)]}
+    DETRAS = {"capucha": [(.14, .07, .04), (.31, .15, .05), (.46, .13, .09), (.53, -.06, .12), (.47, -.32, .12), (.30, -.48, .09)]}
     cam = np.array(DETRAS.get(tipo, H.get("camisa" if tipo == "solapa" else tipo)))
     H["solapa"] = H["camisa"]
     H = H[tipo]
@@ -287,7 +287,8 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
             G[j, i] = pat.punto(p, s, {'capucha': .006, 'cisne': .01, 'camisa': .015}.get(tipo, .02), zona=1)
     ev = np.ones(K) * (1.10 if tipo == "capucha" else 1.02)
     eu = np.linspace(1, 1.05, K + 1) if tipo == "capucha" else np.full(K + 1, .98)
-    pat.panel("cuello", G, eu[:, None], ev[:, None], tipo="cuello", forma=tipo, cerrado=cerrado)
+    pat.panel("cuello", G, eu[:, None], ev[:, None], tipo="cuello", forma=tipo, cerrado=cerrado,
+              suelto=tipo in ("capucha", "camisa", "solapa", "cisne"))
 
 
 # ------------------------------------------------------------------ partes de abajo

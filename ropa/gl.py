@@ -198,3 +198,38 @@ class Camara:
         self.d.dibujar(ms, (w, h), ojo, foco, **kw)
         self.ctx.copy_framebuffer(fin, ms)
         return np.frombuffer(fin.read(components=3, alignment=1), np.uint8).reshape(h, w, 3)[::-1]
+
+    def oclusion(self, V, F, N, X=None, n=110, alcance=.55, res=768):
+        """Fracción de cielo visible en cada punto X (0..1), por mapas de profundidad desde n direcciones."""
+        X = V if X is None else X
+        c, tex = self.ctx, self.ctx.depth_texture((res, res))
+        fb = c.framebuffer(depth_attachment=tex)
+        pos, ib = c.buffer(np.asarray(V, "f4").tobytes()), c.buffer(np.asarray(F, "i4").tobytes())
+        va = c.vertex_array(self.d.ps, [(pos, "3f", "pos")], ib)
+        cen = (V.min(0) + V.max(0)) / 2
+        r = np.linalg.norm(V - cen, axis=1).max() * 1.02
+        ac, tot = np.zeros(len(X)), np.zeros(len(X))
+        c.enable(moderngl.DEPTH_TEST)
+        fb.use()
+        c.viewport = (0, 0, res, res)
+        H = np.c_[X, np.ones(len(X))]
+        for i in range(n):
+            z = 1 - 2 * (i + .5) / n
+            a = i * 2.399963
+            d = np.array([math.cos(a) * math.sqrt(1 - z * z), z, math.sin(a) * math.sqrt(1 - z * z)])
+            co = N @ d
+            m = orto(r, .1, 2 * r + 1.) @ mirar(cen + d * (r + .5), cen, (0, 1, 0) if abs(d[1]) < .95 else (1, 0, 0))
+            fb.clear(depth=1.)
+            self.d.ps["luz"].write(m.T.astype("f4").tobytes())
+            va.render()
+            D = np.frombuffer(tex.read(), "f4").reshape(res, res)
+            q = H @ m.T
+            u = np.clip(((q[:, :2] * .5 + .5) * res).astype(int), 0, res - 1)
+            dz = (q[:, 2] * .5 + .5 - D[u[:, 1], u[:, 0]]) * (2 * r + .9)
+            tapado = np.where((dz > .012) & (dz < alcance), 1 - dz / alcance * .6, 0)
+            w = np.maximum(co, 0)
+            ac += w * (1 - tapado)
+            tot += w
+        for o in (va, pos, ib, fb, tex):
+            o.release()
+        return ac / np.maximum(tot, 1e-9)
