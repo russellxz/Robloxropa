@@ -124,6 +124,12 @@ def ajustar(S, margen=.018, vueltas=14, suavidad=.8, tangente=1.):
         i = m[mal]
         fuera = ((q[mal] - (Vu + D)[i]) * N0[i]).sum(1) > 0      # la tela está más afuera: empuja; si no, recoge
         D[i] = np.where(fuera[:, None], D[i] + N0[i] * .05, D[i] * .8)
+    # En las puntas de los pies la normal puede apuntar en sentido opuesto
+    # al bajo. Dejar intactos los puntos que no alcanzan la tela.
+    m = np.flatnonzero(np.linalg.norm(D, axis=1) > 1e-6)
+    if len(m):
+        _, _, h = geom.cercano((Vu + D)[m], S.V, FP, np.full(len(m), -1), np.zeros(len(FP), np.int64))
+        D[m[h > .59]] = 0
     OV = V + D[inv]
     tocado, d = toca > 0, np.linalg.norm(D, axis=1)
     return dict(V=OV, tocado=tocado[inv], d=d[inv])

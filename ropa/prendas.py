@@ -322,6 +322,9 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
 
 # ------------------------------------------------------------------ partes de abajo
 def pantalon(e):
+    if e.get("corte_amplio"):
+        from .amplio import pantalon as amplio
+        return amplio(e)
     pat = Patron()
     nx = e["columnas"] // 2 * 2
     m = nx // 2

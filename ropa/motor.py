@@ -35,6 +35,7 @@ SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
+OPCIONALES.update(corte_amplio=False, hueco=.012)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -82,7 +83,14 @@ def colocar(S, rigida, A=None, pose=None, debajo=()):
             m = np.zeros(len(V), bool)
             m[fo.ravel()] = True
             m[S.F[S.zona == 1].ravel()] = False
-            V = V + np.where(m[:, None], normales(V, fo) * .035, 0)
+            if getattr(S, "doble", False):
+                # Aplicar el espesor sobre la cara ya vestida. Proyectar cada
+                # capa por separado invierte el forro en el centro del tiro.
+                n = len(S.ori)
+                espesor = np.linalg.norm(V0[:n] - V0[n:2*n], axis=1)
+                V[n:2*n] = V[:n] - normales(V[:n], S.F[:S.n_cara]) * espesor[:, None]
+            else:
+                V = V + np.where(m[:, None], normales(V, fo) * .035, 0)
             CV = A.acomodar(V, S.F[:S.n_cara], W=S.W)
             S.sobre_avatar = A, V0, V, CV
         if not A and debajo:
@@ -142,6 +150,10 @@ def revisar(e, cambios):
     if n.get("tela") not in telas.TELAS:
         raise Fallo(f"Tela desconocida: {n.get('tela')}. Hay: {', '.join(telas.TELAS)}")
     if e["base"] != "rigido":
+        if n.get("corte_amplio") and (n["base"] != "pantalon" or n["columnas"] % 2
+                                     or n["filas_cadera"] < 3 or n["filas_pierna"] < 3
+                                     or not 0 < n.get("hueco", .012) < .3):
+            raise Fallo("El corte amplio requiere pantalón, columnas pares, al menos tres filas por panel y hueco entre 0 y 0,3")
         for k, a, b in (("calidad", 2, 6), ("segundos", .2, 8), ("rigidez", 0, 1), ("columnas", 8, 40)):
             if not a <= n[k] <= b:
                 raise Fallo(f"{k} debe estar entre {a} y {b}")
@@ -166,6 +178,7 @@ def _resuelta(e):
 class Prenda:
     def __init__(self, nombre, e, aviso=None):
         self.nombre, self.d, self.aviso = nombre, e, aviso or (lambda *a, **k: None)
+        self.en_vivo = aviso is not None
         self.e = _resuelta(e)
         self.x = self.S = self.tex = self.J = None
         self.sobre = avatar                             # cuerpo sobre el que se enseña (None: maniquí oficial)
@@ -180,7 +193,8 @@ class Prenda:
         e = self.e
         with postura_abierta(self.abierta):
             self._patron(e)
-        self.aviso("tela", texto="Patrón cosido", **self._tela(self.x0))
+        if self.en_vivo:
+            self.aviso("tela", texto="Patrón cosido", **self._tela(self.x0))
 
     def _patron(self, e):
         self.pat = getattr(prendas, e["base"])(e)
@@ -222,7 +236,10 @@ class Prenda:
         t = simul.Tela(a, self.x0, cuerpo(), a.M @ p.offset, a.M @ p.fijo, np.where(np.abs(lado) > .99, np.sign(lado), 0).astype(np.int8),
                        rigidez=e["rigidez"], grosor=e["grosor"], semilla=e["semilla"], presion=e.get("presion", 0.), medio=getattr(p, "medio", .010))
         n = int(e["segundos"] * 600)
-        self.x = t.correr(n, propia=getattr(p, "medio", 0) >= 0 and not e.get("vuelo_lateral"), cada=max(n // 60, 1), aviso=lambda x, f: self.aviso("tela", texto=f"Simulando la caída de la tela… {f:.0%}", **self._tela(x))).copy()
+        def progreso(x, f):
+            self.aviso("tela", texto=f"Simulando la caída de la tela… {f:.0%}", **self._tela(x))
+        self.x = t.correr(n, propia=getattr(p, "medio", 0) >= 0 and not e.get("vuelo_lateral"),
+                          cada=max(n // 60, 1), aviso=progreso if self.en_vivo else None).copy()
         self.x += e.get("volumen", 0.) * (self.x0 - self.x)                  # tela gruesa: conserva parte de las bolsas con que se cosió
 
     def construir(self):
@@ -237,6 +254,11 @@ class Prenda:
                 if self.abierta:                         # la malla terminada va en la postura de la plantilla, la de las jaulas
                     from .gl import normales
                     S.V = solido.reposo(S.V, S.W)
+                    if S.doble:
+                        from .amplio import ajustar_tiro
+                        ajustar_tiro(S)
+                        S.W = solido.podar(S.W)
+                        self.alta.reposo = self.alta.M @ S.V[:len(self.pat.P)]
                     S.N = _promedio(normales(S.V[S.F].reshape(-1, 3), np.arange(3 * len(S.F)).reshape(-1, 3)), S.FN, len(S.N))
         self.mostrar("Malla cerrada para Roblox", False)
 
@@ -262,7 +284,9 @@ class Prenda:
     def jaula(self):
         if self.J is None and not self.rigida:
             self.aviso("texto", texto="Ajustando la jaula exterior…")
-            self.J = jaula.ajustar(self.S)
+            # Evitar que la jaula se pliegue en cada valle de una pernera ancha.
+            opciones = dict(margen=.04, vueltas=18, suavidad=60., tangente=200.) if self.S.doble else {}
+            self.J = jaula.ajustar(self.S, **opciones)
         return self.J
 
     def validar(self):
@@ -393,7 +417,7 @@ class Taller:
         else:
             desde = "patron"
         N = Prenda(nombre, d, P.aviso)                  # si algo falla, la anterior sigue intacta
-        for k in ("pat", "alta", "x0", "x", "S", "J", "tex"):
+        for k in ("pat", "alta", "x0", "x", "S", "J", "tex", "Wx", "_cv"):
             if hasattr(P, k):
                 setattr(N, k, getattr(P, k))
         if desde == "texturizar" and not P.rigida:
@@ -417,7 +441,7 @@ class Taller:
         B, A = cuerpo(), avatar() if sobre == "avatar" and not jaula else None
         V, F, N, uv, tg, VP, CV, CF, piel = colocar(P.S, P.rigida, A, pose)
         d.malla("cuerpo", CV, CF, color=contraste if pose else piel)
-        for k in P.tex:
+        for k in P.tex or ():
             d.textura(k, P.tex[k])
         d.malla("p", V, F, N, uv, tg, texturas=modo in ("textura", "normales"), color=(.62, .64, .70, 1))
         d.quitar("lineas"), d.quitar("jaula")

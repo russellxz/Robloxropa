@@ -168,6 +168,11 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
             continue
         d = _poli(x, y, P)
         dentro = _s(.003, -.005, d)
+        if t == "trasero" and b.get("bordado"):
+            barras = dibujos.triangulo_rayas()
+            tinta = dibujos.poner(barras, .5 + x / (a * .66), (y / h - .20) / .54)[:, 3]
+            L.mezcla(tinta, color(b["bordado"]))
+            L.h += tinta * (.008 + .002 * np.sin((x+y)*540))
         L.h += dentro * .012
         L.sombra *= 1 - .42 * np.exp(-np.maximum(d, 0) / .018) * (d > 0)
         c = b.get("color")
@@ -397,6 +402,16 @@ def hornear(S, cam, tam=1024):
     vis = np.zeros((alta.n, 6))
     xr = getattr(alta, "reposo", x)                         # en la postura de la plantilla
     vis[m] = calibra.coordenadas(xr[m], Nh[m], e["base"], e.get("ajuste", "avatar") == "avatar", e["base"] == "pantalon")
+    if getattr(S, "doble", False) and e.get("ajuste") == "proyeccion":
+        from .avatar import avatar
+        A = avatar()
+        V = A.vestir(S.V, S.W) if A else S.V
+        P = alta.M @ V[:len(pat.P)]
+        vista = np.c_[P[:, :2], np.tanh(P[:, 2] * 6)]
+        vis = calibra.desplegar(vista, True)
+        # Proyección frontal directa en la zona de la estampa.
+        vis[:, :2] = P[:, :1] / np.ptp(P[:, 1])
+        vis[:, 2] = (P[:, 1] - P[:, 1].min()) / np.ptp(P[:, 1])
     ps = np.full((R, R), -1, np.int16)
     buf = np.zeros((R, R, 22), np.float32)
     s = np.arange(k) / k
@@ -438,7 +453,7 @@ def hornear(S, cam, tam=1024):
         if not m.any():
             continue
         L = Lienzo(buf[m], e.get("semilla", 1) * 13 + q)
-        if p.info["tipo"] == "cadera" or (p.info["tipo"] == "torso" and e.get("alinear")):      # bolsillos, bragueta y pretina, donde se ven en el avatar
+        if (p.info["tipo"] == "cadera" and not e.get("corte_amplio")) or (p.info["tipo"] == "torso" and e.get("alinear")):
             W2 = (L.dl + L.dr) / 2
             L.xc = np.clip(L.nf if p.info["lado"] > 0 else L.nb, -1, 1) * W2
             L.dl, L.dr = W2 + L.xc, W2 - L.xc

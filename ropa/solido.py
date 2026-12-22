@@ -288,6 +288,17 @@ class Solido:
             self.x = x = x + M @ D                       # la tela fina sigue el arreglo: de ella salen los adornos y las texturas
         if callable(extras):
             extras = extras(x)
+        amplio = e.get("corte_amplio") and base == "pantalon"
+        if amplio and esta_abierta():
+            # La plantilla cerrada también manda. Los pesos de la tira común
+            # deben ser simétricos incluso tras una simulación asimétrica.
+            lado = pat.lado[ori]
+            P[(lado == 0) & (np.abs(pat.P[ori, 0]) < 1e-6), 0] = 0
+            W = pesos(P, base, pierna=lado)
+            X = reposo(P, W)
+            k = lado != 0
+            X[k, 0] = lado[k] * np.maximum(lado[k] * X[k, 0], e.get("hueco", .012))
+            P = abrir(X, W)
         N = normales(P, F)
         self.manga = np.array([p.info.get("tipo") == "manga" for p in pat.paneles])
         sisa = hasta_sisa(P, Q, self.manga[qp])
@@ -362,11 +373,19 @@ class Solido:
         elif base == "superior":
             calca = (np.abs(sisa) < .16) & (P[:, 1] < cuerpo().huesos["LeftUpperArm"][1] - .10) & (P[:, 1] > cuerpo().huesos["LeftUpperArm"][1] - .62)
         calca &= ~fina
-        Vi, Fi = geom.reducir(Pi, F[:, ::-1], min(obj, int(len(F) * .75)), fijo | calca)
+        doble = amplio and len(F) <= obj
+        if doble:
+            # Misma diagonal, mismos pesos y espesor corto en todos los pliegues.
+            # Así el forro no tiende puentes entre vértices de poses distintas.
+            Vi, Fi = P - N * min(g, .012), F[:, ::-1]
+            calca[:] = True
+        else:
+            Vi, Fi = geom.reducir(Pi, F[:, ::-1], min(obj, int(len(F) * .75)), fijo | calca)
         us = np.unique(Fi)
         re = np.full(n0, -1)
         re[us] = n0 + np.arange(len(us))
-        Vi = ajustar(Vi, Fi, ~fijo & ~fina, 10)[us]
+        if not doble:
+            Vi = ajustar(Vi, Fi, ~fijo & ~fina, 10)[us]
         Fi = re[Fi]
         a, b = bd[:, 0], bd[:, 1]
         Fb = np.vstack([np.stack([b, a, re[a]], 1), np.stack([b, re[a], re[b]], 1)])
@@ -460,7 +479,9 @@ class Solido:
         Wi[(fijo | calca)[us]] = W[us[(fijo | calca)[us]]]
         self.W = np.vstack([W, podar(Wi)])
         self.cerca = Piernas(None if lp is None else np.r_[lp, lp[us]])
-        self._forro_doblado(P, F[~fina[F[:, 0]]].astype(np.int32), Fi, np.r_[np.zeros(n0, bool), ~(fijo | fina)[us]])
+        self.doble = doble
+        if not doble:
+            self._forro_doblado(P, F[~fina[F[:, 0]]].astype(np.int32), Fi, np.r_[np.zeros(n0, bool), ~(fijo | fina)[us]])
         self.ori = ori
         # 6. extras rígidos cosidos encima (tirador, botones, cordones)
         for q, z in enumerate(extras):

@@ -183,7 +183,7 @@ class Sitio:
         j = np.abs((db[-1:] - db if desde_arriba else db)[:, G.shape[1] // 2] - yb).argmin()
         dl = np.r_[0, np.cumsum(p.lu[j])]
         c = dl - dl[-1] / 2
-        if self.vis is not None:                         # mismo cambio de coordenadas que en la textura
+        if self.vis is not None and not self.e.get("corte_amplio"):
             c = np.clip(self.vis[G[j], 3 if p.info["lado"] > 0 else 4], -1, 1) * dl[-1] / 2
         k = np.abs(c - xc).argmin()
         v = G[j, k]
@@ -224,7 +224,8 @@ def crear(e, pat, alta, x):
     if e.get("broches") and "delantero" in nombres and e["base"] == "pantalon":
         for x_, y_ in ((-.115, .42), (-.150, 1.30)):
             P, n = S("delantero", x_, y_ * e["pretina"], True)
-            out.append(dict(domo(P + n * .012, n, .036), ancla=P, **METAL))
+            radio = .062 if e.get("corte_amplio") else .036
+            out.append(dict(domo(P + n * (.032 if e.get("corte_amplio") else .016), n, radio), ancla=P, **METAL))
     if e.get("cadena") and "delantero" in nombres:
         g = e["cadena"] if isinstance(e["cadena"], dict) else {}
         x0, x1, y0, y1, comba = (g.get(k, v) for k, v in dict(x0=.20, x1=.56, y0=e["pretina"], y1=.24, comba=.20).items())
@@ -235,8 +236,10 @@ def crear(e, pat, alta, x):
             C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4
             N[1:-1] = (N[:-2] + 2 * N[1:-1] + N[2:]) / 4
         N /= np.linalg.norm(N, axis=1, keepdims=True)
-        C = C + N * .034
-        out.append(dict(cadena(C, N, .050, .0085, .060), pegado=True, ancla=C[0], **METAL))
+        C = C + N * g.get("relieve", .034)
+        escala = g.get("escala", 1.)
+        out.append(dict(cadena(C, N, .050*escala, .0085*escala, .060*escala), pegado=True, ancla=C[0], **METAL))
         i = int(g.get("colgante", .72) * 39)
-        out.append(dict(triangulo(C[i] + [0, -.035, 0] + N[i] * .008, [0, -1, 0], N[i], .150, .0125), ancla=C[i], **METAL))
+        c = C[i] + [0, -.035*escala, 0] + N[i] * g.get("saliente", .008)
+        out.append(dict(triangulo(c, [0, -1, 0], N[i], .150*escala, .0125*escala), ancla=C[i], pegado=e.get("corte_amplio", False), **METAL))
     return out

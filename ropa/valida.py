@@ -73,12 +73,12 @@ def en_capas(S, jaula, tex):
     dif = np.linalg.norm(OV - B.JV, axis=1)
     mov = dif > 1e-6
     I("Jaula exterior ≠ interior", mov.any(), f"{mov.sum()} vértices desplazados, el resto idénticos")
-    if S.e["base"] == "pantalon":                       # las perneras se cosen con las piernas separadas y se cruzan al juntarlas: cada una se mira con su pierna
+    if S.e["base"] == "pantalon":
         with postura_abierta():
             A = cuerpo()
-            d, _ = simul.distancia(A.sdf, A.org, A.PASO, abrir(V, S.W))
-    else:
-        d, _ = simul.distancia(B.sdf, B.org, B.PASO, V)
+            da, _ = simul.distancia(A.sdf, A.org, A.PASO, abrir(V, S.W))
+        I("Separación en postura de costura", (da < -.012).mean() < .02, f"{(da < -.012).mean():.2%} dentro al abrir", False)
+    d, _ = simul.distancia(B.sdf, B.org, B.PASO, V)
     # entre los muslos el maniquí no deja hueco: ahí la tela roza el cuerpo por fuerza
     dentro = ((d < -.012) & ~((np.abs(V[:, 0]) < .03) & (V[:, 1] < -.3))).mean()
     I("Prenda fuera de la jaula interior", dentro < .02, f"{dentro:.1%} de vértices metidos en el cuerpo")
