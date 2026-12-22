@@ -24,7 +24,8 @@ def vista_interior(e, lado):
     bajo = e["largo_y"]
     if bajo >= -1.78:
         raise ValueError("La vista interior requiere un pantalón largo")
-    alturas = np.array([-.335, -.585, -.859, -1.17, -1.39, (-1.39 + bajo)/2, bajo, bajo + .014])
+    caida = e.get("caida_interior", 0.)
+    alturas = np.array([-.335, -.585, -.859, -1.17, -1.39, (-1.39 + bajo)/2, bajo - caida, bajo - caida + .014])
     z = np.array([-.507, -.265, 0., .265, .507])
     i, j = np.indices((len(alturas), len(z)))
     y = alturas[i]
@@ -109,6 +110,12 @@ def ajustar_tiro(S):
     V[:n, 0] += (lado * S.e.get("hueco", .012) - x) * interior
     V[:n, 2] += avance + centro * .104 * np.sin(np.clip(z / .52, -1, 1) * np.pi)
     V[:n, 1] -= interior * .065
+    # Continuar el doblez hasta la tela exterior sin alargar la parte
+    # delantera sobre el empeine. El centro del fuelle baja con el paño.
+    caida = S.e.get("caida_interior", 0.)
+    if caida:
+        V[:n, 1] -= caida * _s((S.e["largo_y"] + .24 - y) / .20) * _s((.53 - abs(x)) / .30) * _s((.59 - abs(z)) / .24)
+        V[:n, 1] -= caida * .8 * _s((.25 - abs(x)) / .20) * _s((y + 1.) / .25) * _s((-.26 - y) / .28)
     W[n:2*n] = w
     from .gl import normales
     V[n:2*n] = V[:n] - normales(V[:n], S.F[:S.n_cara]) * min(S.e["grosor"], .010)

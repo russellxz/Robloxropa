@@ -634,7 +634,7 @@ def _pintar(L, p, e, pon, apr):
         d = _poli(X, -L.dt, P)
         L.sombra *= 1 - .55 * np.exp(-np.maximum(d, 0) / .020) * (d > 0) * _s(.45, .20, X)
         k = _s(.003, -.004, d)
-        L.tela(tela, base * 1.06, k)
+        L.tela(tela, base * (1.34 if e.get("corte_amplio") else 1.06), k)
         L.h += k * .018
         for z in (.014, .028):
             L.pespunte(np.where((d < 0) & (X < .52), d + z, 9), X + L.dt, hilo)

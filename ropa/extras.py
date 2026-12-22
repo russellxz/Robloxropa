@@ -134,10 +134,10 @@ def juntar(L):
     return dict(V=np.vstack(V), F=np.vstack(F), FU=np.vstack(FU), uv=np.vstack(uv), caja=tuple(np.max([z["caja"] for z in L], 0)))
 
 
-def triangulo(c, abajo, frente, tam, r):
+def triangulo(c, abajo, frente, tam, r, alto=.92):
     """Colgante: triángulo invertido hueco; c es el centro del lado de arriba."""
     d, z, x = _marco(np.asarray(abajo, float), np.asarray(frente, float))
-    return aro([c - x * tam * .5, c + x * tam * .5, c + d * tam * .92], z, r, 4)
+    return aro([c - x * tam * .5, c + x * tam * .5, c + d * tam * alto], z, r, 4)
 
 
 def cadena(C, N, ancho, r, paso):
@@ -255,10 +255,11 @@ def crear(e, pat, alta, x):
             d /= np.linalg.norm(d)
             out.append(dict(tubo([C[-1] - d * .01, C[-1] + d * .035, C[-1] + d * .075], [.021, .022, .019], 6), clave="metal", metal=1., rugosidad=.32, ancla=C[2]))
     if e.get("broches") and "delantero" in nombres and e["base"] == "pantalon":
+        acabado = dict(METAL, metal=.52) if e.get("corte_amplio") else METAL
         for x_, y_ in ((-.115, .42), (-.150, 1.30)):
             P, n = S("delantero", x_, y_ * e["pretina"], True)
             radio = .062 if e.get("corte_amplio") else .036
-            out.append(dict(domo(P + n * (.032 if e.get("corte_amplio") else .016), n, radio), ancla=P, **METAL))
+            out.append(dict(domo(P + n * (.043 if e.get("corte_amplio") else .016), n, radio), ancla=P, **acabado))
     if e.get("cadena") and "delantero" in nombres:
         g = e["cadena"] if isinstance(e["cadena"], dict) else {}
         x0, x1, y0, y1, comba = (g.get(k, v) for k, v in dict(x0=.20, x1=.56, y0=e["pretina"], y1=.24, comba=.20).items())
@@ -271,8 +272,10 @@ def crear(e, pat, alta, x):
         N /= np.linalg.norm(N, axis=1, keepdims=True)
         C = C + N * g.get("relieve", .034)
         escala = g.get("escala", 1.)
-        out.append(dict(cadena(C, N, .050*escala, .0085*escala, .060*escala), pegado=True, ancla=C[0], **METAL))
+        acabado = dict(METAL, metal=g.get("metal", 1.))
+        out.append(dict(cadena(C, N, .050*escala, .0085*escala, .060*escala), pegado=True, ancla=C[0], **acabado))
         i = int(g.get("colgante", .72) * 39)
         c = C[i] + [0, -.035*escala, 0] + N[i] * g.get("saliente", .008)
-        out.append(dict(triangulo(c, [0, -1, 0], N[i], .150*escala, .0125*escala), ancla=C[i], pegado=e.get("corte_amplio", False), **METAL))
+        dije = triangulo(c, [0, -1, 0], N[i], .150*escala, .0125*escala, g.get("alto_triangulo", .92))
+        out.append(dict(dije, ancla=C[i], pegado=e.get("corte_amplio", False), **acabado))
     return out

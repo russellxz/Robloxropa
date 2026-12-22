@@ -35,7 +35,7 @@ SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
-OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False)
+OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False, caida_interior=0.)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -150,8 +150,10 @@ def revisar(e, cambios):
     if n.get("tela") not in telas.TELAS:
         raise Fallo(f"Tela desconocida: {n.get('tela')}. Hay: {', '.join(telas.TELAS)}")
     if e["base"] != "rigido":
-        if n.get("vista_interior") and (n["base"] != "pantalon" or n["largo_y"] >= -1.78):
-            raise Fallo("La vista interior requiere un pantalón largo")
+        if n.get("vista_interior") and (not n.get("corte_amplio") or n["base"] != "pantalon" or n["largo_y"] >= -1.78):
+            raise Fallo("La vista interior requiere un pantalón largo de corte amplio")
+        if n.get("caida_interior") and (not n.get("vista_interior") or not 0 <= n["caida_interior"] <= .2):
+            raise Fallo("Usa una caída de 0 a 0,2 con la vista interior activada")
         if n.get("corte_amplio") and (n["base"] != "pantalon" or n["columnas"] % 2
                                      or n["filas_cadera"] < 3 or n["filas_pierna"] < 3
                                      or not 0 < n.get("hueco", .012) < .3):
@@ -252,7 +254,21 @@ class Prenda:
             with postura_abierta(self.abierta):
                 if self.abierta:
                     self.alta.reposo = solido.reposo(self.x, self.Wx)
-                self.S = S = solido.Solido(self.pat, self.alta, self.x, self.e, lambda x: extras.crear(self.e, self.pat, self.alta, x))
+                # Con una vista en la entrepierna no podemos simplificar el
+                # forro por separado. Reservar primero sus dos caras y el borde.
+                vista = self.e.get("vista_interior")
+                def adornos(x):
+                    piezas = extras.crear(self.e, self.pat, self.alta, x)
+                    if vista:
+                        from .geom import aristas_borde
+                        q = self.pat.Q
+                        caras = np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+                        total = 4 * len(q) + 2 * len(aristas_borde(caras)) + sum(len(z["F"]) for z in piezas)
+                        if total > valida.MAX_TRI:
+                            raise Fallo(f"Con el forro completo hay {total} triángulos. Reduce filas o adornos para no superar {valida.MAX_TRI}.")
+                    return piezas
+                self.S = S = solido.Solido(self.pat, self.alta, self.x, self.e, adornos,
+                                           presupuesto=valida.MAX_TRI if vista else 3950)
                 if self.abierta:                         # la malla terminada va en la postura de la plantilla, la de las jaulas
                     from .gl import normales
                     S.V = solido.reposo(S.V, S.W)
