@@ -11,6 +11,42 @@ def _s(x):
     return x * x * (3 - 2 * x)
 
 
+def vista_interior(e, lado):
+    """Tira de tejido doblada por el interior de cada pernera.
+
+    La cara de fuera sigue a la pierna. El pliegue de dentro cede hacia la
+    pelvis cuando se abre el paso, sin engancharse a la pierna contraria.
+    """
+    from .cuerpo import PARTES
+    from .solido import podar
+    alturas = np.array([-.445, -.695, -.969, -1.39, -1.78, e["largo_y"] + .026])
+    z = np.array([-.476, 0., .476])
+    i, j = np.indices((len(alturas), len(z)))
+    y = alturas[i]
+    x = np.where(j == 1, .0015, .145)
+    cara = np.stack([lado * x, y, z[j]], -1).reshape(-1, 3)
+    V = np.vstack([cara, cara + [lado * .023, 0., 0.]])
+    w = _pesos(V, "pantalon", pierna=np.full(len(V), lado))
+    freno = np.array([0., .018, .035, .084, .172, .17])[i] * np.where(j == 1, 1., .19)
+    f = np.r_[freno.ravel(), np.zeros(len(cara))]
+    w *= 1 - f[:, None]
+    w[:, PARTES.index("LowerTorso")] += f
+    n = len(cara)
+    t = np.arange(n).reshape(i.shape)
+    borde = np.r_[t[0, :-1], t[:-1, -1], t[-1, :0:-1], t[:0:-1, 0]]
+    a, b = t[:-1, :-1].ravel(), t[1:, :-1].ravel()
+    cara = np.vstack([np.c_[a, a+1, b], np.c_[a+1, b+1, b]])
+    a, b = borde, np.roll(borde, -1)
+    F = np.vstack([cara, cara[:, ::-1]+n, np.c_[b, a, a+n], np.c_[b, a+n, b+n]]).astype(np.int32)
+    if lado > 0:
+        F = F[:, ::-1]
+    uv = np.c_[z[j].ravel() + .47, y.ravel() - y.min() + .01]
+    uv = np.vstack([uv, uv + [.005, .005]])
+    uv[:, 0] += .02
+    return dict(V=abrir(V, w) if esta_abierta() else V, F=F, FU=F.copy(), uv=uv, caja=(.98, np.ptp(y)+.025),
+                ancla=V[0], pesos=podar(w), clave="base", rugosidad=.82)
+
+
 def _pierna(e, lado, t, y, u):
     """De costado a costado, pasando por el interior de la pierna en u=1."""
     a = np.pi * u

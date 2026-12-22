@@ -69,6 +69,8 @@ class Enlace:
     def __init__(self):
         self.s, self.q, self.lock = None, {}, threading.Condition()
         self.cerrada = False                           # si la persona la cierra, no se vuelve a abrir sola
+        self.enviando = False
+        self.entregado = True
         threading.Thread(target=self._bucle, daemon=True).start()
 
     def conectar(self, abrir=True):
@@ -92,6 +94,11 @@ class Enlace:
             self.q[cab["que"]] = (cab, {k: np.array(v) for k, v in dict(mats).items()})
             self.lock.notify()
 
+    def esperar(self, segundos=30):
+        """Para que un cliente de línea de órdenes no salga a mitad de un envío."""
+        with self.lock:
+            return self.lock.wait_for(lambda: not self.q and not self.enviando, segundos) and self.entregado
+
     def _bucle(self):
         while True:
             with self.lock:
@@ -99,15 +106,21 @@ class Enlace:
                     self.lock.wait()
                 k = next(iter(self.q))
                 m = self.q.pop(k)
+                self.enviando = True
+                self.entregado = False
             tenia = self.s is not None
             for _ in range(2):
                 if self.s is None and (self.cerrada and k != "mostrar" or not self.conectar(not self.cerrada or k == "mostrar")):
                     break
                 try:
                     self.s.sendall(empaquetar(*m))
+                    self.entregado = True
                     break
                 except OSError:
                     self.s = None
                     if tenia and not self.conectar(False):
                         self.cerrada = True
                         break
+            with self.lock:
+                self.enviando = False
+                self.lock.notify_all()

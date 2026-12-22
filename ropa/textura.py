@@ -476,6 +476,15 @@ def hornear(S, cam, tam=1024):
             col[m], rug[m], met[m] = color(c.get(z["clave"]) or c["base"]) * (.90 + .2 * n)[:, None], z.get("rugosidad", .4), z.get("metal", 0.)
             if z.get("trenzado"):
                 col[m] *= (.72 + .28 * np.abs(np.sin((xx[m] + yy[m]) * .55)))[:, None]
+            if z.get("pelo"):
+                from .pelo import fibras
+                u, v = (xx[m] / R - a) / S.escala, (yy[m] / R - b) / S.escala
+                if g:
+                    u, v = v, S.cajas[q][1] - u
+                tono, H[m] = fibras(u, v, z["semilla"])
+                col[m] = color(z["color"]) * tono[:, None]
+                buf[m, 11] = 1.
+                ps[m] = q
         hecho |= m
     return componer(e, R, tam, S.escala, ps, pt, buf, tb, H, col, rug, met, som, hecho)
 
@@ -666,6 +675,12 @@ def _pintar(L, p, e, pon, apr):
             z = np.minimum(L.dl, L.dr) if t == "cuello" else np.abs(L.xc)
             zs = np.where(L.dl < L.dr, L.dl, -L.dr) if t == "cuello" else L.xc
             y = L.y if t != "cuello" else L.db
+            if t == "torso" and e.get("cremallera_diagonal"):
+                x0, y0, pendiente = e["cremallera_diagonal"]
+                dz = np.maximum(L.db - y0, 0.)
+                zs = (L.xc - x0 - pendiente * dz) / np.sqrt(1 + pendiente**2 * (dz > 0))
+                z = np.abs(zs)
+                y = L.db + dz * (np.hypot(1, pendiente) - 1)
             cinta = _s(.036, .032, z)
             L.h = L.h * (1 - cinta) - cinta * .010
             L.mezcla(cinta, pon["cierre"])

@@ -13,6 +13,7 @@ POSES = {
     "sentado": dict(LeftUpperLeg=(-88, 0, 0), RightUpperLeg=(-88, 0, 0), LeftLowerLeg=(85, 0, 0), RightLowerLeg=(85, 0, 0),
                     LeftUpperArm=(-25, 0, 0), RightUpperArm=(-25, 0, 0)),
     "abiertas": dict(LeftUpperLeg=(0, 0, 30), RightUpperLeg=(0, 0, -30)),
+    "natural": dict(LeftUpperLeg=(0, 0, 5), RightUpperLeg=(0, 0, -5)),
 }
 
 
@@ -61,6 +62,8 @@ ANIMACIONES = {
     "quieto": ("Quieto", lambda t: ({}, 0.)), "caminar": ("Caminar", _caminar), "correr": ("Correr", _correr),
     "saludar": ("Alzar la mano", _saludar), "brazos": ("Brazos arriba", _brazos), "bailar": ("Bailar", _bailar),
     "sentarse": ("Sentarse", lambda t: (POSES["sentado"], 0.)),
+    "natural": ("De pie", lambda t: (POSES["natural"], 0.)),
+    "abiertas": ("Piernas abiertas", lambda t: (POSES["abiertas"], 0.)),
 }
 
 

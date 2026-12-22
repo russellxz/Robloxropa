@@ -123,6 +123,30 @@ class Figura:
         self.D.quitar(k)
         self.m.pop(k, None)
 
+    def vestir(self, c, m):
+        """Instala un cuadro completo, incluyendo cada juego de pesos y de texturas."""
+        n = int(c.get("capas", 1))
+        if n < 1:
+            raise ValueError("Faltan prendas")
+        for i in range(n):
+            s = f"{i}_" if n > 1 else ""
+            for k in ("alb", "nor", "rgh", "mtl"):
+                if s + k in m:
+                    self.D.textura(f"{i}{k}", m[s + k])
+            self.poner("p" + (str(i) if i else ""), m[s + "V"], m[s + "F"], m.get(s + "W"),
+                       m[s + "N"], m[s + "tan"], uv=m[s + "uv"], color=(*c.get("color", (.6, .63, .7)), 1),
+                       texturas=s + "alb" in m, tx=str(i))
+        self.recortar(n)
+
+    def recortar(self, n):
+        for k in list(self.m):
+            if k.startswith("p") and k[1:].isdigit() and int(k[1:]) >= n:
+                self.quitar(k)
+                for mapa in ("alb", "nor", "rgh", "mtl"):
+                    anterior = self.D.tex.pop(k[1:] + mapa, None)
+                    if anterior is not None:
+                        anterior.release()
+
     def doblar(self, R, t):
         for k, (V, N, T, W) in self.m.items():
             if W is None or len(W) != len(V):
@@ -202,19 +226,9 @@ def main():
         if q == "tela" and "F" in m or q == "prenda":
             if q == "tela":
                 fig.poner("p", m["V"], m["F"], m.get("W"), color=(*c.get("color", (.6, .63, .7)), 1))
-                n = 1
+                fig.recortar(1)
             else:
-                n = c.get("capas", 1)
-                for i in range(n):                      # un conjunto trae varias prendas, cada una con su número delante
-                    s = f"{i}_" if n > 1 else ""
-                    con = s + "alb" in m
-                    for k in ("alb", "nor", "rgh", "mtl"):
-                        if s + k in m:
-                            D.textura(f"{i}{k}", m[s + k])
-                    fig.poner("p" + (str(i) if i else ""), m[s + "V"], m[s + "F"], m.get(s + "W"), m[s + "N"], m[s + "tan"], uv=m[s + "uv"],
-                              color=(*c.get("color", (.6, .63, .7)), 1), texturas=con, tx=str(i))
-            for k in [k for k in fig.m if k[0] == "p" and k[1:] and int(k[1:]) >= n]:
-                fig.quitar(k)
+                fig.vestir(c, m)
             X = np.vstack([v[0] for k, v in fig.m.items() if k[0] == "p"])
             a, b = X.min(0), X.max(0)
             st["meta"] = (np.array([0, (a[1] + b[1]) / 2, 0]), float(np.clip(np.linalg.norm(b - a) * 2.35, 4.2, 26)))

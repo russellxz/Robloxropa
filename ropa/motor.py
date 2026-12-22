@@ -35,7 +35,7 @@ SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
-OPCIONALES.update(corte_amplio=False, hueco=.012)
+OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -349,18 +349,20 @@ class Taller:
         return self._cam
 
     def _aviso(self, nombre):
-        def f(que, texto="", **m):
+        def f(que, texto="", capas=1, **m):
             self.progreso(texto)
             if self.enlace is None:
                 return
             t = lambda v: v.astype(np.float32) if v.dtype.kind == "f" else (v if v.dtype == np.uint8 else v.astype(np.int32))
             m = {k: t(np.asarray(v)) for k, v in m.items()}
             c = dict(que=que, nombre=nombre, texto=texto)
+            if capas > 1:
+                c["capas"] = int(capas)
             P = self.actual
             if P is not None:
                 c["color"] = [float(v) for v in textura.color(P.d["colores"].get("base") or "#9aa0ab")]
             self.enlace.enviar(c, m)
-            if que == "prenda" and "alb" in m:
+            if que == "prenda" and ("alb" in m or "0_alb" in m):
                 ESTADO.mkdir(exist_ok=True)
                 np.savez(ESTADO / "vista.npz", cab=json.dumps(c), **m)
         return f
@@ -399,6 +401,36 @@ class Taller:
             self.abiertas = {nombre: P}                # solo una en memoria: el equipo tiene poca RAM
         self.actual = self.abiertas[nombre]
         return self.actual
+
+    def conjunto(self, nombres):
+        """De dentro afuera. Comparte el cuerpo y conserva los pesos y mapas de cada capa."""
+        if not isinstance(nombres, (tuple, list)) or not nombres:
+            raise Fallo("Indica las prendas en orden, empezando por la interior")
+        for nombre in nombres:
+            self.nombre(nombre)
+            if nombre not in self.abiertas and not (PRENDAS / nombre / "diseño.json").is_file():
+                raise Fallo(f"No existe «{nombre}»")
+        A = avatar()
+        C = A or cuerpo()
+        cv = C.V.copy()
+        debajo, datos = [], {}
+        for i, nombre in enumerate(nombres):
+            p = self.abiertas.get(nombre) or Prenda.abrir(nombre, None, self.cam)
+            S = p.S
+            V, F, N, uv, tan, _, ajustado, _, piel = colocar(S, p.rigida, A, debajo=debajo)
+            # En las zonas de solape manda la capa más próxima al cuerpo.
+            if not p.rigida:
+                libre = np.all(cv == C.V, axis=1)
+                cv[libre] = ajustado[libre]
+                if i + 1 < len(nombres):
+                    debajo.append(p.jaula()["V"])
+            prefijo = f"{i}_" if len(nombres) > 1 else ""
+            capa = dict(V=V, F=F, N=N, uv=uv, tan=tan, W=pesos_de(S, p.rigida)[S.de], **p.tex)
+            datos.update({prefijo + k: v for k, v in capa.items()})
+        datos.update(CV=cv, CF=C.F, piel=np.array(piel))
+        titulo = " + ".join(nombres)
+        self._aviso(titulo)("prenda", texto="Vista de conjunto", capas=len(nombres), **datos)
+        return datos
 
     def modificar(self, nombre, cambios):
         P = self.abrir(nombre)

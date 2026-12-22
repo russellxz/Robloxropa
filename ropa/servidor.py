@@ -184,12 +184,14 @@ async def ver_diseno(ctx: Context, nombre: str | None = None, tipo: str | None =
 
 
 @mcp.tool()
-async def abrir_ventana(ctx: Context, nombre: str | None = None) -> str:
-    """Abre (o trae al frente) la ventana donde la persona ve el modelado; con nombre, enseña esa prenda."""
+async def abrir_ventana(ctx: Context, nombre: str | None = None, prendas: list[str] | None = None) -> str:
+    """Abre la ventana con una prenda (nombre) o con un conjunto (prendas, de dentro afuera)."""
     def f(T):
         T.enlace.cerrada = False
         T.enlace.enviar(dict(que="mostrar"))
-        if nombre:
+        if prendas is not None:
+            T.conjunto(prendas)
+        elif nombre:
             P = T.abrir(nombre)
             P.mostrar(f"{len(P.S.F)} triángulos")
         return "Ventana abierta"

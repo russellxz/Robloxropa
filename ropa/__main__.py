@@ -1,4 +1,5 @@
-"""Uso sin MCP:  python -m ropa crear Nombre sudadera '{"holgura":0.2}'  (también modificar, capturar, validar, exportar, lista, ayuda)"""
+"""Uso sin MCP:  python -m ropa crear Nombre sudadera '{"holgura":0.2}'
+python -m ropa conjunto Interior Exterior  (también modificar, capturar, validar, exportar, lista, ayuda)"""
 import json
 import sys
 
@@ -15,6 +16,12 @@ def main(a):
     try:
         js = lambda i: json.loads(a[i]) if len(a) > i else {}
         ver = True
+        if a[0] == "conjunto":
+            T.conjunto(a[1:])
+            T.enlace.enviar(dict(que="mostrar"))
+            if not T.enlace.esperar():
+                raise Fallo("No se pudo enviar el conjunto a la ventana")
+            return
         if a[0] == "crear":
             print(T.crear(a[1], a[2], js(3))[1])
         elif a[0] == "modificar":

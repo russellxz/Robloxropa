@@ -358,10 +358,6 @@ class Solido:
                 V_ = V_ + r_ * np.maximum(.008 - d, 0)[:, None]
             return V_
 
-        Pi = ajustar(Pi, F, ~fijo & ~fina, 6)
-        for s in (1, -1):
-            m = pat.lado[ori] == s
-            Pi[m, 0] = s * np.maximum(Pi[m, 0] * s, getattr(pat, "medio", .008) + .004)
         nb_ = len(bd)
         ex = sum(len(z["F"]) for z in extras)
         obj = max(presupuesto - len(F) - 2 * nb_ - ex, 2 * nb_)
@@ -373,13 +369,17 @@ class Solido:
         elif base == "superior":
             calca = (np.abs(sisa) < .16) & (P[:, 1] < cuerpo().huesos["LeftUpperArm"][1] - .10) & (P[:, 1] > cuerpo().huesos["LeftUpperArm"][1] - .62)
         calca &= ~fina
-        doble = amplio and len(F) <= obj
+        doble = bool(amplio or e.get("pelo")) and len(F) <= obj
         if doble:
             # Misma diagonal, mismos pesos y espesor corto en todos los pliegues.
             # Así el forro no tiende puentes entre vértices de poses distintas.
             Vi, Fi = P - N * min(g, .012), F[:, ::-1]
             calca[:] = True
         else:
+            Pi = ajustar(Pi, F, ~fijo & ~fina, 6)
+            for s in (1, -1):
+                m = pat.lado[ori] == s
+                Pi[m, 0] = s * np.maximum(Pi[m, 0] * s, getattr(pat, "medio", .008) + .004)
             Vi, Fi = geom.reducir(Pi, F[:, ::-1], min(obj, int(len(F) * .75)), fijo | calca)
         us = np.unique(Fi)
         re = np.full(n0, -1)
@@ -469,6 +469,16 @@ class Solido:
         self.panel_tri = qp[ft]
         # el forro copia los pesos de la cara que tiene delante (manga con manga, torso con torso): se doblan a la vez
         W = pesos(P, base, sisa, pat.lado[ori])
+        if e.get("refuerzo_sisa") and base == "superior":
+            ax = _suave((cuerpo_base().huesos["LeftUpperArm"][1] + .06 - P[:, 1]) / .33)
+            br = _suave((sisa + .06) / .29)
+            for lado, signo in (("Left", 1), ("Right", -1)):
+                i = PARTES.index(lado + "UpperArm")
+                j = PARTES.index("UpperTorso")
+                d = ((W[:, i] + W[:, j]) * br - W[:, i]) * ax * (P[:, 0] * signo > .43)
+                W[:, i] += d
+                W[:, j] -= d
+            W = podar(W)
         Wi = W[us]
         ft_m = self.manga[qp[ft]]
         for lado in (True, False):
@@ -493,6 +503,18 @@ class Solido:
             self.N = np.vstack([self.N, normales(z["V"], z["F"]) if z.get("N") is None else z["N"]])
             self.FN = np.vstack([self.FN, z["F"] + nn])
             self.zona = np.r_[self.zona, np.full(len(z["F"]), 3 + q)]
+            if "pesos" in z:
+                self.W = np.vstack([self.W, z["pesos"]])
+                continue
+            if z.get("hueso"):
+                w = np.zeros((len(z["V"]), len(PARTES)))
+                w[:, PARTES.index(z["hueso"])] = 1.
+                self.W = np.vstack([self.W, w])
+                continue
+            if z.get("pelo"):
+                from .pelo import pesos as pesos_cuello
+                self.W = np.vstack([self.W, podar(pesos_cuello(z["V"]))])
+                continue
             if z.get("pegado"):                          # piezas largas: cada punto sigue a la tela que tiene debajo
                 q_, t_, _ = geom.cercano(np.asarray(z["V"], float), self.V[:n0], F.astype(np.int32), np.full(len(z["V"]), -1), np.zeros(len(F), np.int64))
                 self.W = np.vstack([self.W, podar((geom.baricentricas(q_, self.V[F[t_]])[:, :, None] * self.W[F[t_]]).sum(1))])

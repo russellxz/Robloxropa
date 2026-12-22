@@ -60,8 +60,12 @@ def _plano(X, V):
     return c, n * (1 if (c - cerca) @ n > 0 else -1), np.linalg.norm(X - c, axis=1).max()
 
 
-def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=VISTAS, debajo=()):
-    """Devuelve {animación: (‰ de cuerpo a la vista, ‰ de forro)} y las tres peores fotos."""
+def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=VISTAS, debajo=(), estricto=False):
+    """Devuelve máximos por mil de piel y forro y fotos ordenadas por gravedad.
+
+    En modo estricto para pantalones largos revisa los muslos completos aunque
+    ya asomen en reposo. Las bocas de los bajos siguen delimitando la prenda.
+    """
     A = avatar() if sobre == "avatar" else None
     C, J, d = A or cuerpo(), A.huesos if A else cuerpo().huesos, cam.d
     r = colocar(S, False, A, None, debajo)
@@ -69,6 +73,12 @@ def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=V
     Fo, Fi = S.F[:S.n_cara], S.F[S.zona == 2]
     Fx = S.F[(S.zona != 2) & (np.arange(len(S.F)) >= S.n_cara)]
     ta = tapado(V, Fo, S.W, CV, C.parte)
+    if estricto and S.e["base"] == "pantalon":
+        for lado_cuerpo in ("Left", "Right"):
+            muslo, pierna, _ = _pierna(lado_cuerpo)
+            ta |= (C.parte == muslo) | ((C.parte == pierna) & (CV[:, 1] > V[:, 1].min() + .16))
+        cintura = max(V[b, 1].min() for b in bocas(Fo))
+        ta |= (C.parte == PARTES.index("LowerTorso")) & (CV[:, 1] < cintura)
     m = ta[C.F].all(1)
     bs = bocas(Fo)
     foco = np.array([0, (V[:, 1].min() + V[:, 1].max()) / 2, 0])

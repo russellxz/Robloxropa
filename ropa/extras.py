@@ -194,7 +194,40 @@ def crear(e, pat, alta, x):
     out = []
     S = Sitio(pat, alta, x, e)
     nombres = [p.nombre for p in pat.paneles]
-    if e.get("cierre") == "cremallera" and "delantero" in nombres:
+    if e.get("corte_amplio") and e.get("vista_interior"):
+        from .amplio import vista_interior
+        out.extend(vista_interior(e, lado) for lado in (-1, 1))
+    if e.get("pelo") and e["base"] == "superior":
+        from .pelo import cuello
+        out.append(cuello(S, e["pelo"] if isinstance(e["pelo"], str) else e["colores"]["cuello"], e["semilla"]))
+    if e.get("refuerzo_sisa") and any(p.info["tipo"] == "manga" for p in pat.paneles):
+        # Una segunda pieza bajo cada sisa gira entera con el húmero para
+        # cubrir el pliegue cuando el brazo sube por encima del hombro.
+        from .cuerpo import cuerpo_base
+        J = cuerpo_base().huesos
+        for lado in ("Left", "Right"):
+            hueso = lado + "UpperArm"
+            a = J[hueso]
+            eje = J[lado + "LowerArm"] - a
+            centros = a + np.array([.07, .24, .56, .80])[:, None] * eje
+            panel = tubo(centros, [.305, .345, .33, .31], 12)
+            out.append(dict(panel, ancla=centros[1], hueso=hueso, clave="manga", rugosidad=.82))
+    if e.get("puno_abotonado"):
+        for p in pat.paneles:
+            if p.info["tipo"] == "manga" and p.info.get("puno"):
+                G = alta.rej[pat.paneles.index(p)]
+                fila = G[alta.k]
+                i = fila[np.argmax(x[fila, 2])]
+                pt, n = x[i], S.N[i]
+                out.append(dict(domo(pt + n * .014, n, .046, lados=6), ancla=pt, **METAL))
+    if e.get("cremallera_diagonal") and "delantero" in nombres:
+        d = e["cremallera_diagonal"]
+        P, N = S("delantero", d[0], d[1])
+        y, z, xx = _marco(np.array([0., 1., 0.]), N)
+        centro = P + z * .045
+        out.append(dict(caja(centro, (np.cross(y,z), y, z), (.073, .115, .053)), ancla=P, **METAL))
+        out.append(dict(triangulo(centro - y*.062 + z*.024, -y, z, .178, .017), ancla=P, **METAL))
+    elif e.get("cierre") == "cremallera" and "delantero" in nombres:
         # baja hasta donde el pecho ya mira al frente: así el tirador cuelga apoyado y no en el aire
         y0 = e.get("tirador", .27)
         while y0 < .7:

@@ -47,8 +47,10 @@ def _secciones(sitio, semilla):
     # pero comparte sus dos aristas con el envés, sin láminas sueltas.
     rng = np.random.default_rng(semilla)
     largo = np.linalg.norm(borde - raiz, axis=1)
-    volumen = np.minimum(.235, .35 * largo + .036)
-    mechon = (-1.) ** np.arange(len(t)) * rng.uniform(.025, .063, len(t))
+    volumen = np.minimum(.325, .42 * largo + .068)
+    raiz[:, 1] += .105
+    borde[:, 1] -= .039
+    mechon = (-1.) ** np.arange(len(t)) * rng.uniform(.010, .032, len(t))
     mechon *= np.minimum(1, largo / .48)
     u = np.array([0., .045, .245, .55, .83, 1., .77, .26])
     h = np.array([0., .61, 1., .94, .56, .08, -.13, -.16])
@@ -90,6 +92,30 @@ def cuello(sitio=None, color="#c79adf", semilla=17):
     return dict(V=V, F=np.vstack(F).astype(np.int32), uv=uv, FU=np.vstack(FU).astype(np.int32),
                 caja=caja, ancla=v[n // 2, 0].copy(), pegado=True, clave="cuello", pelo=True,
                 color=color, semilla=semilla, rugosidad=.88, metal=0.)
+
+
+def pesos(V):
+    """La nuca queda en el torso. Solo las puntas siguen parte del giro del hombro."""
+    from .cuerpo import PARTES
+    k = .26 * np.clip(np.abs(V[:, 0]) - .49, 0, 1)
+    W = np.zeros((len(V), len(PARTES)))
+    W[:, PARTES.index("UpperTorso")] = 1 - k
+    for lado, signo in (("Left", 1), ("Right", -1)):
+        W[:, PARTES.index(lado + "UpperArm")] = k * (V[:, 0] * signo > 0)
+    return W
+
+
+def fibras(u, v, semilla):
+    """Hebras claras y oscuras siguiendo la dirección del pelo en el patrón UV."""
+    from .telas import ruido
+    v = v / 1.1
+    mechon = ruido(13*u, 2*v, semilla, 3)
+    x = u + .044 * np.sin(6*u + 3*v) + .023 * mechon + .006 * np.sin(50*u + 9*v)
+    fino = ruido(203*x, 10*v, semilla + 8, 2)
+    hebra = ruido(86*x, 5*v, semilla + 1, 3)
+    brillo = np.clip(.24 + .40 * mechon + .56 * hebra + .69 * fino, .35, 1.85)
+    luz = np.interp(v, [0, .1, .21, .45, .7, .84, 1], [.42, .94, 1.18, 1., .84, .49, .36])
+    return brillo * luz, .002 * fino + .004 * hebra + .007 * mechon
 
 
 if __name__ == "__main__":
