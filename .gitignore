@@ -1,0 +1,22 @@
+# Contenido que no debe subirse (el repositorio es público)
+/plantillas/
+/prendas/
+/claves/
+.env
+*.key
+*.pem
+# Prendas exportadas y capturas
+*.fbx
+*.glb
+*.blend
+*.ma
+*.png
+*.npz
+# Entorno y temporales
+.venv/
+__pycache__/
+*.pyc
+*.log
+/.estado/
+desktop.ini
+.claude/settings.local.json
