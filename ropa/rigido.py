@@ -240,7 +240,7 @@ def gorro(e):
             L.tela("lana", color(c.get("pompon", c["base"])))
             L.h += telas.ruido(L.x * 40, L.y * 40, 3, 3) * .05
             L.sombra *= .7 + .5 * telas.ruido(L.x * 26, L.y * 26, 5, 2)
-        out.append(bloque(top + [0, .15, 0], (.40, .38, .40), 12, 8, p=2., pinta=pp, arruga=.10, eje_polo=1))
+        out.append(bloque(top + [0, .15, 0], (.42, .40, .42), 16, 11, p=2., pinta=pp, arruga=.05, eje_polo=1))
     return out, "HatAttachment", "Hat"
 
 
