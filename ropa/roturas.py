@@ -10,6 +10,7 @@ from .cuerpo import PARTES, cuerpo
 from .gl import normales
 
 VISTAS = ((0, 4), (45, 4), (90, 4), (180, 4), (-45, 4), (-135, 4), (0, -22), (180, -22))
+VISTAS_ESTRICTAS = VISTAS + ((-90, 4), (0, -65), (180, -65))
 MOMENTOS = dict(caminar=(.26, .55, .79), correr=(.16, .33, .5), saludar=(.6, 1.1), brazos=(.8, 1.6), bailar=(.12, .37, .62, .87), sentarse=(0.,), abiertas=(0.,))
 
 
@@ -60,12 +61,14 @@ def _plano(X, V):
     return c, n * (1 if (c - cerca) @ n > 0 else -1), np.linalg.norm(X - c, axis=1).max()
 
 
-def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=VISTAS, debajo=(), estricto=False):
+def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=None, debajo=(), estricto=False):
     """Devuelve máximos por mil de piel y forro y fotos ordenadas por gravedad.
 
     En modo estricto para pantalones largos revisa los muslos completos aunque
     ya asomen en reposo. Las bocas de los bajos siguen delimitando la prenda.
     """
+    if vistas is None:
+        vistas = VISTAS_ESTRICTAS if estricto else VISTAS
     A = avatar() if sobre == "avatar" else None
     C, J, d = A or cuerpo(), A.huesos if A else cuerpo().huesos, cam.d
     r = colocar(S, False, A, None, debajo)
@@ -74,6 +77,10 @@ def probar(cam, S, colocar, sobre="avatar", animaciones=None, lado=300, vistas=V
     Fx = S.F[(S.zona != 2) & (np.arange(len(S.F)) >= S.n_cara)]
     ta = tapado(V, Fo, S.W, CV, C.parte)
     if estricto and S.e["base"] == "pantalon":
+        # La normal del triángulo más cercano no indica contención lejos
+        # de la tela. Desde abajo llegaba a contar el cuello como rotura.
+        ta &= np.isin(C.parte, _pierna("Left") + _pierna("Right") +
+                      [PARTES.index("LowerTorso"), PARTES.index("UpperTorso")])
         for lado_cuerpo in ("Left", "Right"):
             muslo, pierna, _ = _pierna(lado_cuerpo)
             ta |= (C.parte == muslo) | ((C.parte == pierna) & (CV[:, 1] > V[:, 1].min() + .16))

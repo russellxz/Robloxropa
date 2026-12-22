@@ -19,15 +19,27 @@ def vista_interior(e, lado):
     """
     from .cuerpo import PARTES
     from .solido import podar
-    alturas = np.array([-.445, -.695, -.969, -1.39, -1.78, e["largo_y"] + .026])
-    z = np.array([-.476, 0., .476])
+    # Los dos márgenes se solapan sólo dentro del tiro. Cada uno sigue
+    # exclusivamente su muslo. Desde la rodilla se deja libre el centro.
+    bajo = e["largo_y"]
+    if bajo >= -1.78:
+        raise ValueError("La vista interior requiere un pantalón largo")
+    alturas = np.array([-.335, -.585, -.859, -1.17, -1.39, (-1.39 + bajo)/2, bajo, bajo + .014])
+    z = np.array([-.507, -.265, 0., .265, .507])
     i, j = np.indices((len(alturas), len(z)))
     y = alturas[i]
-    x = np.where(j == 1, .0015, .145)
+    x = np.array([-.108, -.108, -.108, .004, .004, .004, .004, .268])[i]
+    x += np.array([0., 0., 0., .09, .13, .14, .15, .13])[i] * (z[j]/z[-1])**4
     cara = np.stack([lado * x, y, z[j]], -1).reshape(-1, 3)
-    V = np.vstack([cara, cara + [lado * .023, 0., 0.]])
+    doblez = np.zeros_like(cara).reshape(i.shape + (3,))
+    doblez[:-1, :, 0] = lado * .021
+    # Retorno del margen doblado al eje del tiro. Sólo el canto libre se
+    # prolonga bajo el otro paño durante la zancada.
+    doblez[:3, :, 0] = lado * .113
+    doblez[-2:, :, 1] = .017
+    V = np.vstack([cara, cara + doblez.reshape(-1, 3)])
     w = _pesos(V, "pantalon", pierna=np.full(len(V), lado))
-    freno = np.array([0., .018, .035, .084, .172, .17])[i] * np.where(j == 1, 1., .19)
+    freno = np.array([.0, .0, .0, .046, .105, .19, .224, .0])[i] * np.array([.24, .84, 1., .84, .24])[j]
     f = np.r_[freno.ravel(), np.zeros(len(cara))]
     w *= 1 - f[:, None]
     w[:, PARTES.index("LowerTorso")] += f
@@ -40,10 +52,11 @@ def vista_interior(e, lado):
     F = np.vstack([cara, cara[:, ::-1]+n, np.c_[b, a, a+n], np.c_[b, a+n, b+n]]).astype(np.int32)
     if lado > 0:
         F = F[:, ::-1]
-    uv = np.c_[z[j].ravel() + .47, y.ravel() - y.min() + .01]
+    uv = np.c_[z[j].ravel() - z[0], y.ravel() - y.min() + .31]
+    uv[-len(z):, 1] = .01
     uv = np.vstack([uv, uv + [.005, .005]])
     uv[:, 0] += .02
-    return dict(V=abrir(V, w) if esta_abierta() else V, F=F, FU=F.copy(), uv=uv, caja=(.98, np.ptp(y)+.025),
+    return dict(V=abrir(V, w) if esta_abierta() else V, F=F, FU=F.copy(), uv=uv, caja=(np.ptp(z)+.04, np.ptp(y)+.34),
                 ancla=V[0], pesos=podar(w), clave="base", rugosidad=.82)
 
 

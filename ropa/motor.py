@@ -150,6 +150,8 @@ def revisar(e, cambios):
     if n.get("tela") not in telas.TELAS:
         raise Fallo(f"Tela desconocida: {n.get('tela')}. Hay: {', '.join(telas.TELAS)}")
     if e["base"] != "rigido":
+        if n.get("vista_interior") and (n["base"] != "pantalon" or n["largo_y"] >= -1.78):
+            raise Fallo("La vista interior requiere un pantalón largo")
         if n.get("corte_amplio") and (n["base"] != "pantalon" or n["columnas"] % 2
                                      or n["filas_cadera"] < 3 or n["filas_pierna"] < 3
                                      or not 0 < n.get("hueco", .012) < .3):
