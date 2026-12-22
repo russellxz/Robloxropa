@@ -126,6 +126,27 @@ def empacar(cajas, margen):
     return mejor
 
 
+def despinzar(P, ori, Q):
+    """Separa los vértices donde se tocan dos bordes (si no, el canto quedaría con aristas de cuatro caras)."""
+    Q = Q.copy()
+    F = np.vstack([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]])
+    v, c = np.unique(geom.aristas_borde(F).ravel(), return_counts=True)
+    for x in v[c > 2]:
+        filas = np.where((Q == x).any(1))[0]
+        grupo = {q: i for i, q in enumerate(filas)}
+        for a in filas:                                  # caras vecinas alrededor del vértice = mismo abanico
+            for b in filas:
+                if a < b and len(set(Q[a]) & set(Q[b])) >= 2 and grupo[a] != grupo[b]:
+                    g, h = grupo[a], grupo[b]
+                    grupo = {q: g if i == h else i for q, i in grupo.items()}
+        for g in sorted(set(grupo.values()))[1:]:
+            for q in filas:
+                if grupo[q] == g:
+                    Q[q][Q[q] == x] = len(P)
+            P, ori = np.vstack([P, P[x]]), np.r_[ori, ori[x]]
+    return P, ori, Q
+
+
 class Solido:
     """Malla final.  Vértices V con pesos W; triángulos F con UV (FU→UV) y normales (FN→N)."""
 
@@ -174,6 +195,7 @@ class Solido:
         re[usados] = np.arange(len(usados))
         P, ori, Q = P[usados], ori[usados], re[Q]
         self.nodo = [re[n] for n in self.nodo]
+        P, ori, Q = despinzar(P, ori, Q)
         # la diagonal de cada cuadrilátero sigue el pliegue
         d1, d2 = np.linalg.norm(P[Q[:, 0]] - P[Q[:, 2]], axis=1), np.linalg.norm(P[Q[:, 1]] - P[Q[:, 3]], axis=1)
         F = np.where((d1 <= d2)[:, None, None], Q[:, [[0, 1, 2], [0, 2, 3]]], Q[:, [[0, 1, 3], [1, 2, 3]]]).reshape(-1, 3)

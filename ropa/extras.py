@@ -97,16 +97,21 @@ def crear(e, pat, alta, x):
     out = []
     S = Sitio(pat, alta, x)
     nombres = [p.nombre for p in pat.paneles]
-    metal = e["colores"].get("metal", "#b9bcc2")
     if e.get("cierre") == "cremallera" and "delantero" in nombres:
-        P, N = S("delantero", 0, e.get("tirador", .10), True)
-        P2, _ = S("delantero", 0, e.get("tirador", .10) + .12, True)
-        ab = P2 - P
-        y, z, xx = _marco(-ab, N)
-        c = caja(P + z * .016, (np.cross(y, z), y, z), (.052, .062, .030))
-        out.append(dict(c, color=metal, metal=1., rugosidad=.30, ancla=P))
-        c = caja(P + z * .034 - y * .075, (np.cross(y, z), y, z), (.034, .115, .013))
-        out.append(dict(c, color=metal, metal=1., rugosidad=.34, ancla=P))
+        # baja hasta donde el pecho ya mira al frente: así el tirador cuelga apoyado y no en el aire
+        y0 = e.get("tirador", .27)
+        while y0 < .7:
+            N = np.mean([S("delantero", x_, y0 + d_, True)[1] for d_ in (.02, .06, .10) for x_ in (-.05, 0, .05)], 0)
+            if N[2] > .85 * np.linalg.norm(N):
+                break
+            y0 += .03
+        P, _ = S("delantero", 0, y0, True)
+        P2, _ = S("delantero", 0, y0 + .12, True)
+        y, z, xx = _marco(P - P2, N)
+        c = caja(P + z * .008, (np.cross(y, z), y, z), (.052, .062, .030))
+        out.append(dict(c, clave="metal", metal=1., rugosidad=.30, ancla=P))
+        c = caja(P + z * .022 - y * .075, (np.cross(y, z), y, z), (.034, .115, .013))
+        out.append(dict(c, clave="metal", metal=1., rugosidad=.34, ancla=P))
     if e.get("cordones") and "delantero" in nombres:
         for s in (-1, 1):
             C, largo = [], e.get("cordon_largo", .55)
@@ -115,8 +120,8 @@ def crear(e, pat, alta, x):
                 C.append(p + n * .022)
             C = np.array(C)
             C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4
-            out.append(dict(tubo(C, .017, 6), color=e["colores"].get("cordon", "#f1efe9"), rugosidad=.85, trenzado=True, ancla=C[2]))
+            out.append(dict(tubo(C, .017, 6), clave="cordon", rugosidad=.85, trenzado=True, ancla=C[2]))
             d = C[-1] - C[-2]
             d /= np.linalg.norm(d)
-            out.append(dict(tubo([C[-1] - d * .01, C[-1] + d * .035, C[-1] + d * .075], [.021, .022, .019], 6), color=metal, metal=1., rugosidad=.32, ancla=C[2]))
+            out.append(dict(tubo([C[-1] - d * .01, C[-1] + d * .035, C[-1] + d * .075], [.021, .022, .019], 6), clave="metal", metal=1., rugosidad=.32, ancla=C[2]))
     return out

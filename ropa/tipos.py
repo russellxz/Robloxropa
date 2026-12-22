@@ -14,11 +14,11 @@ _FAL = dict(holgura=.05, vuelo=.35, columnas=24, filas=11, cintura=.26, pretina=
 
 TIPOS = {
     "camiseta": dict(base="superior", categoria="TShirt", **{**_SUP, "manga": .42, "filas_manga": 6, "holgura_puno": .10,
-                     "holgura_manga": .08, "manga_extra": .05, "rigidez": .4, "filas_cuerpo": 9, "columnas": 20}),
+                     "holgura_manga": .08, "manga_extra": .05, "rigidez": .4, "filas_cuerpo": 9, "columnas": 20, "escote_delante": .33, "cuello_ancho": .05}),
     "camisa": dict(base="superior", categoria="Shirt", **{**_SUP, "cuello": "camisa", "cuello_alto": .10, "cierre": "botones",
                    "puno_manga": .12, "ajuste_puno": .015, "rigidez": .38, "escote_delante": .16, "manga_extra": .14}),
     "sueter": dict(base="superior", categoria="Sweater", **{**_SUP, "puno_bajo": .15, "puno_manga": .13, "holgura": .13,
-                   "holgura_bajo": .16, "manga_extra": .18, "largo_extra": .12, "rigidez": .6, "cuello_alto": .09, "holgura_manga": .08, "globo": .03}),
+                   "holgura_bajo": .16, "manga_extra": .18, "largo_extra": .12, "rigidez": .6, "cuello_alto": .09, "holgura_manga": .08, "globo": .03, "escote_delante": .33, "cuello_ancho": .05}),
     "sudadera": dict(base="superior", categoria="Sweater", **{**_SUP, "puno_bajo": .15, "puno_manga": .13, "holgura": .15,
                      "holgura_bajo": .17, "manga_extra": .18, "largo_extra": .14, "rigidez": .62, "cuello": "capucha",
                      "holgura_manga": .06, "globo": .02, "hombro": .09, "escote_delante": .22}),
@@ -27,7 +27,7 @@ TIPOS = {
                      "cierre": "cremallera", "holgura_manga": .06, "globo": .02, "hombro": .08, "escote_delante": .16, "separacion": .04}),
     "vestido": dict(base="superior", categoria="DressSkirt", **{**_SUP, "bajo": -.95, "vuelo": .45, "filas_cuerpo": 15, "manga": .3,
                     "filas_manga": 4, "holgura": .05, "holgura_bajo": .05, "columnas": 22, "manga_extra": .04, "rigidez": .32,
-                    "holgura_puno": .10, "holgura_manga": .06, "largo_extra": .03}),
+                    "holgura_puno": .10, "holgura_manga": .06, "largo_extra": .03, "escote_delante": .38, "cuello_ancho": .07}),
     "pantalon": dict(base="pantalon", categoria="Pants", **_PAN),
     "short": dict(base="pantalon", categoria="Shorts", **{**_PAN, "largo_y": -1.05, "filas_pierna": 7, "holgura": .08, "holgura_bajo": .14,
                   "largo_extra": .06, "columnas": 22}),

@@ -1,0 +1,37 @@
+"""Uso sin MCP:  python -m ropa crear Nombre sudadera '{"holgura":0.2}'  (también modificar, capturar, validar, exportar, lista, ayuda)"""
+import json
+import sys
+
+
+def main(a):
+    if not a or a[0] == "ayuda":
+        from .guia import tema
+        print(__doc__, tema(a[1] if len(a) > 1 else "general"), sep="\n\n")
+        return
+    from PIL import Image
+    import numpy as np
+    from .motor import Fallo, Taller
+    T = Taller()
+    try:
+        js = lambda i: json.loads(a[i]) if len(a) > i else {}
+        ver = True
+        if a[0] == "crear":
+            print(T.crear(a[1], a[2], js(3))[1])
+        elif a[0] == "modificar":
+            print(T.modificar(a[1], js(2))[1])
+        elif a[0] == "capturar":
+            T.abrir(a[1])
+        else:
+            ver = False
+            print(json.dumps({"validar": lambda: T.abrir(a[1]).validar(), "exportar": lambda: T.exportar(a[1]), "lista": T.lista}[a[0]](), ensure_ascii=False, indent=1))
+        if ver:
+            f = T.abrir(a[1]).carpeta / "captura.png"
+            Image.fromarray(np.hstack(T.captura(a[1], ("tres_cuartos", "frente", "izquierda", "espalda")))).save(f)
+            print("Imagen:", f)
+    except (Fallo, KeyError, IndexError, json.JSONDecodeError) as e:
+        sys.exit(f"Error: {e}")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf8")
+    main(sys.argv[1:])

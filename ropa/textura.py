@@ -143,13 +143,13 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
             L.surco(np.where(np.abs(u) < h / 2 - .02, w, 9), .007, .016)
             L.pespunte(d - .016, np.where(np.abs(w) > .04, u, w), hilo, d < .04)
             continue
-        if t == "vaquero":                   # boca curva de pantalón
-            r = np.hypot(x / a, (y - h) / h) if s else 0
-            d = (r - 1) * min(a, h)
-            m = (x < a * 1.05) & (y < h * 1.02)
+        if t == "vaquero":                   # boca curva: del borde de la pretina a la costura lateral
+            px, py = (L.dl if s > 0 else L.dr), L.dt - b.get("bajada", .10)
+            d = (np.hypot(px / a, py / h) - 1) * min(a, h)
+            m = (px < a * 1.3) & (py > 0) & (py < h * 1.3)
             L.surco(np.where(m, d, 9), .010, .013)
-            for q in (.022, .050):
-                L.pespunte(np.where(m, d - q, 9), np.arctan2(y - h, x) * min(a, h), hilo)
+            for q in (.022, .048):
+                L.pespunte(np.where(m, d - q, 9), np.arctan2(py, px) * (a + h) / 2, hilo)
             continue
         d = _poli(x, y, P)
         dentro = _s(.003, -.005, d)
@@ -268,6 +268,29 @@ def _estampado(L, est, base):
     return q
 
 
+def _seguir(pat, planos, p, X2, k):
+    """Desplazamiento de las coordenadas de tela de una pierna para casar con el panel de cadera de encima."""
+    cad = [(c, x) for c, x in zip(pat.paneles, planos) if c.info["tipo"] == "cadera"]
+    fila, nu = p.idx[-1], p.idx.shape[1] - 1
+    d = np.full((nu, 2), np.nan)
+    for i in range(nu):
+        for c, x in cad:
+            a, b = (np.where(c.idx[0] == fila[j])[0] for j in (i, i + 1))
+            if len(a) and len(b):
+                d[i] = (x[0, a[0]] + x[0, b[0]]) / 2 - (X2[-1, i] + X2[-1, i + 1]) / 2
+    ok = ~np.isnan(d[:, 0])
+    if not ok.any():
+        return 0.
+    i = np.arange(nu)
+    d = d[ok][np.abs(i[:, None] - i[ok][None]).argmin(1)]
+    # un solo valor por cada tramo contiguo (delante o detrás)
+    g = np.r_[0, np.cumsum(np.abs(np.diff(d[:, 0])) > .35)]
+    for q in np.unique(g):
+        d[g == q] = d[g == q].mean(0)
+    c = np.minimum((np.arange(nu * k + 1) / k).astype(int), nu - 1)
+    return d[c][None]
+
+
 def hornear(S, cam, tam=1024):
     """Devuelve dict(alb, nor, rgh, mtl) en uint8, fila 0 arriba."""
     e, alta, pat, x = S.e, S.alta, S.pat, S.x
@@ -301,6 +324,8 @@ def hornear(S, cam, tam=1024):
         db = np.insert(np.cumsum(p.lv, 0), 0, 0, 0)
         jj, ii = np.meshgrid(np.arange(G.shape[0]) / k, np.arange(G.shape[1]) / k, indexing="ij")
         n = Nh[G] * (-1 if S.volteado[q] else 1)
+        if p.info["tipo"] == "pierna":                       # la trama sigue sin saltos desde la cadera
+            cx = cx + _seguir(pat, S.planos, p, X2, k)
         at = np.concatenate([cx, ii[..., None], jj[..., None], dl[..., None], (dl[:, -1:] - dl)[..., None], db[..., None], (db[-1:] - db)[..., None],
                              n, ao[G][..., None], cur[G][..., None] * (-1 if S.volteado[q] else 1), apr[G][..., None]], -1)
         I = np.arange(G.size).reshape(G.shape)
@@ -338,11 +363,15 @@ def hornear(S, cam, tam=1024):
         else:
             z = S.extras[q - len(pat.paneles) - 1]
             n = telas.ruido(xx[m] / 9., yy[m] / 9., q, 3)
-            col[m], rug[m], met[m] = color(z["color"]) * (.90 + .2 * n)[:, None], z.get("rugosidad", .4), z.get("metal", 0.)
+            col[m], rug[m], met[m] = color(c.get(z["clave"]) or c["base"]) * (.90 + .2 * n)[:, None], z.get("rugosidad", .4), z.get("metal", 0.)
             if z.get("trenzado"):
                 col[m] *= (.72 + .28 * np.abs(np.sin((xx[m] + yy[m]) * .55)))[:, None]
         hecho |= m
+    return componer(e, R, tam, S.escala, ps, pt, buf, tb, H, col, rug, met, som, hecho)
 
+
+def componer(e, R, tam, escala, ps, pt, buf, tb, H, col, rug, met, som, hecho):
+    """Une relieve, pliegues, sombra y color en los cuatro mapas finales."""
     # normales: pliegues de la malla fina + relieve de tejido y costuras
     dentro = (ps >= 0) & (pt >= 0)
     T, Nl = tb[..., 3:6], tb[..., :3]
@@ -358,7 +387,7 @@ def hornear(S, cam, tam=1024):
     t[..., :2] *= fz
     pad = distance_transform_edt(ps < 0, return_distances=False, return_indices=True)
     Hp = H[pad[0], pad[1]]
-    esc = R * S.escala
+    esc = R * escala
     gy, gx = np.gradient(gaussian_filter(Hp, .6 * R / 2048), 1 / esc)
     fr = e.get("fuerza_relieve", 1.)
     lim = lambda g: np.tanh(g * fr / 1.4) * 1.4
@@ -407,7 +436,7 @@ def _pintar(L, p, e, pon, apr):
             m = _s(f["de"] - .003, f["de"] + .003, ref) * _s(f["a"] + .003, f["a"] - .003, ref)
             q = q * (1 - m[:, None]) + color(f["color"]) * m[:, None]
     L.tela(tela, q, giro=t == "cuello" and tela not in ("canale",))
-    ac = e.get("arrugas_finas", 1.)
+    ac = e.get("arrugas_finas", 1.) * (.35 if tela == "saten" else 1.)
     r = np.abs(telas.ruido(L.x * 4.5, L.y * 13, L.s + 3, 3) - .5) * 2         # arrugas finas donde la tela se comprime
     L.h += (1 - r) ** 5 * (.0025 + .040 * np.clip(apr, 0, .3)) * ac
     L.h += (telas.ruido(L.x * 3, L.y * 3.5, L.s + 4, 3) - .5) * .022 * ac

@@ -108,7 +108,7 @@ def nailon(x, y, s):
     n = ruido(x * 9, y * 14, s, 4)
     r = np.abs(ruido(x * 5, y * 8, s + 3, 3) - .5) * 2
     f = ruido(x * 120, y * 120, s + 1, 1)
-    return g * .0010 + n * .0060 + (1 - r) ** 6 * .0030, .97 + .03 * g + .05 * (f - .5) + .04 * (n - .5), .46 + .10 * (n - .5) + .03 * f
+    return g * .0010 + n * .0060 + (1 - r) ** 6 * .0030, .97 + .03 * g + .05 * (f - .5) + .04 * (n - .5), .52 + .10 * (n - .5) + .03 * f
 
 
 def cuero(x, y, s):
@@ -144,7 +144,7 @@ def lana(x, y, s):
 def saten(x, y, s):
     n = ruido(x * 3, y * 6, s, 4)
     f = ruido(x * 140, y * 12, s + 1, 2)
-    return n * .004 + f * .0004, .98 + .04 * (f - .5), .34 + .06 * (n - .5)
+    return n * .0025 + f * .0004, .98 + .05 * (f - .5), .47 + .08 * (n - .5)
 
 
 TELAS = dict(felpa=felpa, canale=canale, mezclilla=mezclilla, punto=punto, trenzas=trenzas, nailon=nailon, cuero=cuero,
