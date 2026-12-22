@@ -1,6 +1,7 @@
 """De la tela simulada a la malla de Roblox: reducción, forro, bordes, UV y pesos."""
 import numpy as np
-from scipy.sparse import identity
+from scipy.sparse import coo_matrix, identity
+from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import splu
 
 from . import geom, simul
@@ -14,8 +15,23 @@ def _suave(t):
     return t * t * (3 - 2 * t)
 
 
-def pesos(P, base):
-    """Pesos R15 por vértice (n×15), suaves en hombro, codo, cintura, cadera y rodilla."""
+def hasta_sisa(P, Q, manga):
+    """Distancia sobre la tela a la costura de la sisa: positiva en la manga, negativa en el torso.
+    La posición no basta: el costado de una prenda ancha está pegado al brazo y se iría con él."""
+    en, fu = np.zeros(len(P), bool), np.zeros(len(P), bool)
+    en[Q[manga].ravel()] = True
+    fu[Q[~manga].ravel()] = True
+    if not en.any():
+        return np.full(len(P), -9.)
+    a = np.vstack([aristas_quads(Q), Q[:, [0, 2]], Q[:, [1, 3]]])
+    G = coo_matrix((np.linalg.norm(P[a[:, 0]] - P[a[:, 1]], axis=1) + 1e-9, (a[:, 0], a[:, 1])), (len(P),) * 2).tocsr()
+    d = np.minimum(dijkstra(G, False, np.where(en & fu)[0], min_only=True), 9.)
+    return np.where(en, d, -d)
+
+
+def pesos(P, base, sisa=None, pierna=None):
+    """Pesos R15 por vértice (n×15), suaves en hombro, codo, cintura, cadera y rodilla.
+    sisa: ver hasta_sisa.  pierna: ±1 en los vértices cosidos a una pernera."""
     J = cuerpo().huesos
     W = np.zeros((len(P), len(PARTES)))
     k = {p: i for i, p in enumerate(PARTES)}
@@ -23,10 +39,13 @@ def pesos(P, base):
     up = _suave((y - J["UpperTorso"][1] + .10) / .20)
     if base == "superior":
         brazo = np.zeros(len(P))
+        # arriba el hombro gira en seco con el brazo; en la axila la tela cede poco a poco
+        ax = _suave((J["LeftUpperArm"][1] + .15 - y) / .45)
+        br = _suave((sisa + .06 + .06 * ax) / (.18 + .39 * ax))
         for l, s in (("Left", 1), ("Right", -1)):
             a, c, m = J[l + "UpperArm"], J[l + "LowerArm"], J[l + "Hand"]
             d1, d2 = (c - a) / np.linalg.norm(c - a), (m - c) / np.linalg.norm(m - c)
-            s1 = _suave(((P - a) @ d1 + .10) / .30) * _suave((x * s - .55) / .16) * _suave((y * 0 + (x * s - .60) * 4 + (y - .45)) / .3)
+            s1 = br * (x * s > 0)
             dm = (d1 + d2) / np.linalg.norm(d1 + d2)
             s2 = _suave(((P - c) @ dm + .12) / .24) * (s1 > 0)
             W[:, k[l + "UpperArm"]] += s1 * (1 - s2)
@@ -39,8 +58,10 @@ def pesos(P, base):
         W[:, k["UpperTorso"]] = 0
         bajo = np.ones(len(P))
     falda = base != "pantalon"
-    pie = _suave((J["LeftUpperLeg"][1] + .10 - y) / (.55 if falda else .30)) * bajo * (.65 if falda else 1)
-    lado = _suave(x / (.5 if falda else .06) + .5)
+    pie = _suave((J["LeftUpperLeg"][1] + .10 - y) / (.55 if falda else .30)) * bajo * (.92 if falda else 1)
+    lado = _suave(x / (.24 if falda else .06) + .5)
+    if pierna is not None:
+        lado = np.where(pierna == 0, lado, pierna > 0)
     rod = _suave((J["LeftLowerLeg"][1] + .13 - y) / .26)
     if falda:
         rod = rod * .8
@@ -203,6 +224,8 @@ class Solido:
         ft = np.repeat(np.arange(len(Q)), 2)
         N = normales(P, F)
         n0 = len(P)
+        self.manga = np.array([p.info.get("tipo") == "manga" for p in pat.paneles])
+        sisa = hasta_sisa(P, Q, self.manga[qp])
         # 3. forro: copia hacia dentro, más ligera, unida por los bordes
         g = e["grosor"]
         E = aristas_quads(Q)
@@ -341,7 +364,18 @@ class Solido:
         self.n_cara, self.n_borde = len(F), len(Fb)
         self.zona = np.r_[np.zeros(len(F), int), np.ones(len(Fb), int), np.full(len(Fi), 2)]
         self.panel_tri = qp[ft]
-        self.W = pesos(self.V, base)
+        # el forro copia los pesos de la cara que tiene delante (manga con manga, torso con torso): se doblan a la vez
+        W = pesos(P, base, sisa, pat.lado[ori])
+        Wi = W[us]
+        ft_m = self.manga[qp[ft]]
+        for lado in (True, False):
+            m, c_ = np.where((sisa[us] > 0) == lado)[0], F[ft_m == lado].astype(np.int32)
+            if len(m) and len(c_):
+                q_, t_, _ = geom.cercano(self.V[n0:][m], P, c_, np.full(len(m), -1), np.zeros(len(c_), np.int64))
+                Wi[m] = (geom.baricentricas(q_, P[c_[t_]])[:, :, None] * W[c_[t_]]).sum(1)
+        Wi[fijo[us]] = W[us[fijo[us]]]
+        self.W = np.vstack([W, podar(Wi)])
+        self._forro_doblado(P, F[~fina[F[:, 0]]].astype(np.int32), Fi, np.r_[np.zeros(n0, bool), ~(fijo | fina)[us]])
         self.ori = ori
         # 6. extras rígidos cosidos encima (tirador, botones, cordones)
         for q, z in enumerate(extras):
@@ -353,9 +387,86 @@ class Solido:
             self.N = np.vstack([self.N, normales(z["V"], z["F"]) if z.get("N") is None else z["N"]])
             self.FN = np.vstack([self.FN, z["F"] + nn])
             self.zona = np.r_[self.zona, np.full(len(z["F"]), 3 + q)]
-            w = pesos(np.asarray(z["ancla"])[None], base)
+            w = self.W[[np.linalg.norm(self.V[:n0] - z["ancla"], axis=1).argmin()]]
             self.W = np.vstack([self.W, np.repeat(w, len(z["V"]), 0)])
         self.extras = list(extras)
+
+    def _forro_doblado(self, P, Fo, Fi, mueve, vueltas=6):
+        """Los triángulos del forro son grandes y al doblar la prenda cortarían la cara: los mete lo justo, mirando cada pose."""
+        from .pose import POSES, giros
+        B, n0 = cuerpo(), len(P)
+        Fi = Fi[mueve[Fi].any(1)]
+        if not len(Fi):
+            return
+        bar = np.vstack([np.eye(3), np.full((1, 3), 1 / 3), [[.6, .2, .2], [.2, .6, .2], [.2, .2, .6], [.5, .5, 0], [0, .5, .5], [.5, 0, .5]]])
+        G = [(np.stack([np.eye(3)] * len(PARTES)), np.zeros((len(PARTES), 3)))] + [giros(p) for p in POSES]
+
+        def asoma(V, F_, tol):
+            """Cuánto sobresale de la cara cada punto de muestra del forro."""
+            X = np.einsum("sk,fka->fsa", bar, V[F_]).reshape(-1, 3)
+            q, c, _ = geom.cercano(X, V[:n0], Fo, np.full(len(X), -1), np.zeros(len(Fo), np.int64))
+            m = normales(V[:n0], Fo)[Fo[c]].mean(1)
+            m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+            h = ((X - q) * m).sum(1) + tol
+            return np.where((h > .08) | (h < 0), 0, h).reshape(-1, len(bar), 1), m.reshape(-1, len(bar), 3)
+
+        bo = np.vstack([np.eye(3), np.full((1, 3), 1 / 3), [[.5, .5, 0], [0, .5, .5], [.5, 0, .5]]])
+
+        def hundida(V, tol):
+            """Al revés: puntos de la cara (fondo de los pliegues) que quedan por detrás del forro.  Devuelve triángulo, pesos, empuje y dirección."""
+            X = np.einsum("sk,fka->fsa", bo, V[Fo]).reshape(-1, 3)
+            q, c, _ = geom.cercano(X, V, Fi.astype(np.int32), np.full(len(X), -1), np.zeros(len(Fi), np.int64))
+            T = V[Fi[c]]
+            m = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])          # el forro mira al cuerpo
+            m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+            nf = normales(V[:n0], Fo)[np.repeat(Fo[:, 0], len(bo))]
+            h = ((X - q) * m).sum(1) + tol
+            ok = (h > 0) & (h < .08) & ((nf * m).sum(1) < -.3)
+            return c[ok], geom.baricentricas(q[ok], T[ok]), h[ok], m[ok]
+
+        def malos(V):
+            r = asoma(V, Fi, 0)[0].max((1, 2))
+            c, _, h, _ = hundida(V, 0)
+            np.maximum.at(r, c, h)
+            return r
+
+        def hundir(V, n):
+            for _ in range(n):
+                c, w, h, m = hundida(V, .005)
+                ac, p = np.zeros_like(V), np.zeros((len(V), 1))
+                for k in range(3):
+                    np.add.at(ac, Fi[c, k], m * (h * w[:, k])[:, None])
+                    np.add.at(p, Fi[c, k], w[:, k:k + 1])
+                V = V + np.where(mueve[:, None], ac / np.maximum(p, 1e-9) * 1.3, 0)
+                dc, g = simul.distancia(B.sdf, B.org, B.PASO, V[n0:])
+                V[n0:] += np.where(mueve[n0:, None], g * np.clip(-.006 - dc, 0, .05)[:, None], 0)
+            return V
+
+        self.V = hundir(self.V, 12)
+        antes = self.V.copy()
+        for _ in range(vueltas):
+            for R, t in G[1:] + G[:1]:
+                M = np.einsum("nk,kij->nij", self.W, R)
+                V = np.einsum("nij,nj->ni", M, self.V) + self.W @ t
+                h, m = asoma(V, Fi, .006)
+                ac, w = np.zeros_like(V), np.zeros((len(V), 1))
+                for k in range(3):
+                    np.add.at(ac, Fi[:, k], (-m * h * bar[None, :, k:k + 1]).sum(1))
+                    np.add.at(w, Fi[:, k], ((h > 0) * bar[None, :, k:k + 1]).sum(1))
+                d = np.einsum("nji,nj->ni", M, ac / np.maximum(w, 1e-9))         # de vuelta a la postura de reposo
+                self.V = self.V + np.where(mueve[:, None], d, 0)
+                dc, g = simul.distancia(B.sdf, B.org, B.PASO, self.V[n0:])
+                self.V[n0:] += np.where(mueve[n0:, None], g * np.clip(-.006 - dc, 0, .05)[:, None], 0)
+        # la prenda quieta manda: donde el arreglo haga asomar el forro en reposo, se vuelve atrás
+        self.V = hundir(self.V, 6)
+        ref = malos(antes)
+        for _ in range(12):
+            mal = malos(self.V) > np.maximum(ref, .002)
+            v = np.unique(Fi[mal])
+            v = v[mueve[v] & (self.V[v] != antes[v]).any(1)]
+            if not len(v):
+                break
+            self.V[v] = antes[v]
 
     def esquinas(self):
         """Vértices desdoblados (posición+normal+uv+tangente) para dibujar y hornear."""

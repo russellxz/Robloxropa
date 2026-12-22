@@ -127,14 +127,15 @@ async def texturizar(ctx: Context, nombre: str, cambios: dict | None = None) -> 
 
 @mcp.tool()
 async def capturar(ctx: Context, nombre: str, vistas: list[str] | None = None, modo: str = "textura", acercar: float = 1.0, altura: float | None = None,
-                   jaula: bool = False, maniqui: bool = True) -> list:
+                   jaula: bool = False, maniqui: bool = True, pose: str | None = None) -> list:
     """Fotografía la prenda desde varios ángulos.
 
     vistas: frente, espalda, izquierda, derecha, tres_cuartos, tres_cuartos_atras, arriba, abajo, o "giro,altura" en grados (hasta 8).
     modo: textura, arcilla (solo volumen), malla (triángulos), normales. acercar: 2 = primer plano. altura: Y a la que apunta la cámara.
-    jaula: dibuja encima la jaula exterior. maniqui: false para ver solo la prenda (interior incluido)."""
+    jaula: dibuja encima la jaula exterior. maniqui: false para ver solo la prenda (interior incluido).
+    pose: brazos_arriba, brazos_en_cruz, correr, sentado; dobla la ropa como al animar el avatar (piel rosa: lo que asome es un fallo)."""
     v = (vistas or ["frente", "espalda", "izquierda", "derecha"])[:8]
-    return await _hacer(ctx, lambda T: [_tira(T.captura(nombre, v, modo, acercar, altura, jaula, maniqui))])
+    return await _hacer(ctx, lambda T: [_tira(T.captura(nombre, v, modo, acercar, altura, jaula, maniqui, pose=pose))])
 
 
 @mcp.tool()

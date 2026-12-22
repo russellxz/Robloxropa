@@ -54,6 +54,20 @@ class Basico(unittest.TestCase):
         np.testing.assert_array_equal(m["V"], V)
         a.close(), b.close()
 
+    def test_costado_no_sigue_al_brazo(self):
+        """Un punto del torso pegado al brazo no se mueve al levantarlo; el mismo punto en la manga, sí."""
+        from ropa import pose, solido
+        V = np.array([[.85, .45, 0.], [.85, .45, 0.]])
+        W = solido.pesos(V, "superior", np.array([-.4, .6]))
+        d = np.linalg.norm(pose.posar(V, W, "brazos_en_cruz") - V, axis=1)
+        self.assertLess(d[0], 1e-6)
+        self.assertGreater(d[1], .3)
+
+    def test_perneras(self):
+        from ropa import cuerpo as c, solido
+        W = solido.pesos(np.array([[.01, -1.2, 0.]]), "pantalon", None, np.array([1]))
+        self.assertAlmostEqual(W[0, [c.PARTES.index("RightUpperLeg"), c.PARTES.index("RightLowerLeg")]].sum(), 0)
+
     def test_plantilla(self):
         B = cuerpo()
         self.assertEqual(len(B.jaula["UV"]), 1709)

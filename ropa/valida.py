@@ -5,6 +5,7 @@ import numpy as np
 
 from . import geom, simul
 from .cuerpo import HUESOS, PARTES, cuerpo, distancia_signada, triangulos
+from .pose import POSES, estirones
 
 MAX_TRI = 4000
 RIGIDO = {  # Classic: tamaño máximo (x,y,z) y centro del volumen respecto al punto de anclaje
@@ -63,6 +64,9 @@ def en_capas(S, jaula, tex):
     I("Huesos por vértice", n <= 4, f"máximo {n} de 4")
     I("Pesos completos", bool(np.allclose(S.W.sum(1), 1, atol=1e-5)), "todos los vértices suman 1")
     I("Sin peso en Root", True, "solo se usan los 15 huesos del R15")
+    es = {p: estirones(S, p) for p in POSES}
+    p = max(es, key=es.get)
+    I("Se dobla bien", es[p] < .01, f"{es[p]:.1%} de aristas muy estiradas en la peor pose ({p}); mírala con capturar(pose=...)", False)
     OV = jaula["V"]
     I("Jaulas oficiales", len(OV) == len(B.JV), f"{len(OV)} vértices y {len(B.jaula['UV'])} UV de la plantilla, sin borrar ni cambiar")
     dif = np.linalg.norm(OV - B.JV, axis=1)

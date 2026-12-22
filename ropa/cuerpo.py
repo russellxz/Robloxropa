@@ -123,6 +123,7 @@ class Cuerpo:
         self.jaula = g["_InnerCage"]
         self.JV, self.JF = self.jaula["V"], triangulos(self.jaula)
         V, F, n = [], [], 0
+        self.parte = np.concatenate([np.full(len(g[p + "_Geo"]["V"]), k) for k, p in enumerate(PARTES)])
         for p in PARTES:
             q = g[p + "_Geo"]
             V.append(q["V"])

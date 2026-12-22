@@ -10,6 +10,8 @@ from .cuerpo import HUESOS, PADRE, PARTES, cuerpo
 from .fbx import L, Nodo
 
 CLASE = "\x00\x01"
+# FileId y el pie del archivo son una firma de esta fecha: con otra, los lectores estrictos (Roblox) lo dan por dañado
+FECHA = "1970-01-01 10:00:00:000"
 
 
 def _p(n, *filas):
@@ -118,6 +120,14 @@ class Escena:
         for k, v in zip(("Year", "Month", "Day", "Hour", "Minute", "Second", "Millisecond"), (*ah.timetuple()[:6], 0)):
             t.add(k, v)
         h.add("Creator", "Robloxropa")
+        si = h.add("SceneInfo", "GlobalInfo" + CLASE + "SceneInfo", "UserData")
+        si.add("Type", "UserData")
+        si.add("Version", 100)
+        me = si.add("MetaData")
+        me.add("Version", 100)
+        for k in ("Title", "Subject", "Author", "Keywords", "Revision", "Comment"):
+            me.add(k, "")
+        si.add("Properties70")
         gs = Nodo("GlobalSettings")
         gs.add("Version", 1000)
         en = lambda k, v: (k, "int", "Integer", "", v)
@@ -128,7 +138,7 @@ class Escena:
         doc = Nodo("Documents")
         doc.add("Count", 1)
         d = doc.add("Document", L(999), "Scene", "Scene")
-        d.add("Properties70")
+        _p(d, ("SourceObject", "object", "", ""), ("ActiveAnimStackName", "KString", "", "", ""))
         d.add("RootNode", L(0))
         de = Nodo("Definitions")
         de.add("Version", 100)
@@ -139,7 +149,7 @@ class Escena:
         for k, v in {"GlobalSettings": 1, **cu}.items():
             de.add("ObjectType", k).add("Count", v)
         fbx.escribir(ruta, [h, Nodo("FileId", b"\x28\xb3\x2a\xeb\xb6\x24\xcc\xc2\xbf\xc8\xb0\x2a\xa9\x2b\xfc\xf1"),
-                            Nodo("CreationTime", ah.strftime("%Y-%m-%d %H:%M:%S:000")), Nodo("Creator", "Robloxropa"),
+                            Nodo("CreationTime", FECHA), Nodo("Creator", "Robloxropa"),
                             gs, doc, Nodo("References"), de, self.o, self.c, _tomas()])
 
 
@@ -262,6 +272,8 @@ def releer(ruta, nombre):
     B = cuerpo()
     ok_j = all(nombre + s in g and np.array_equal(g[nombre + s]["I"], B.jaula["I"]) and np.allclose(g[nombre + s]["UV"], B.jaula["UV"]) and
                np.array_equal(g[nombre + s]["UI"], B.jaula["UI"]) for s in ("_InnerCage", "_OuterCage"))
+    if r.uno("CreationTime").props[0] != FECHA:
+        raise ValueError("La firma del FBX no corresponde a su fecha")
     return dict(version=ver, mallas=sorted(g), vertices=n, triangulos=len(g[nombre]["fin"]),
                 huesos=sum(m.props[2] == "LimbNode" for m in O.todos("Model")), pesos_ok=bool(np.allclose(w, 1, atol=1e-6) and c.max() <= 4) if cl else None,
                 jaulas_identicas_a_la_plantilla=bool(ok_j), texturas_incrustadas=len(O.todos("Video")))

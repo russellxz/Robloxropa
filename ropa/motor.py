@@ -9,7 +9,7 @@ import time
 import numpy as np
 from PIL import Image
 
-from . import exporta, extras, jaula, malla, prendas, rigido, simul, solido, telas, textura, tipos, valida
+from . import exporta, extras, jaula, malla, pose as poses, prendas, rigido, simul, solido, telas, textura, tipos, valida
 from .cuerpo import RAIZ, cuerpo
 from .enlace import Enlace
 
@@ -34,6 +34,16 @@ SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
 PASOS = ["patron", "simular", "construir", "texturizar"]
+
+
+PIEL = (.75, .62, .52, 1)
+
+
+def _promedio(N, FN, n):
+    """Normales suaves: media de las caras que comparten cada normal."""
+    s = np.zeros((n, 3))
+    np.add.at(s, FN.ravel(), N)
+    return s / np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-9)
 
 
 class Fallo(ValueError):
@@ -217,7 +227,7 @@ class Taller:
             from .gl import Camara
             self._cam = Camara()
             B = cuerpo()
-            self._cam.d.malla("cuerpo", B.V, B.F, color=(.75, .62, .52, 1))
+            self._cam.d.malla("cuerpo", B.V, B.F, color=PIEL)
         return self._cam
 
     def _aviso(self, nombre):
@@ -300,18 +310,31 @@ class Taller:
         return N, t
 
     # ------------------------------------------------------------ capturas
-    def captura(self, nombre, vistas=("frente", "espalda", "izquierda", "derecha"), modo="textura", acercar=1., altura=None, jaula=False, maniqui=True, ancho=460, alto=560):
+    def captura(self, nombre, vistas=("frente", "espalda", "izquierda", "derecha"), modo="textura", acercar=1., altura=None, jaula=False, maniqui=True, ancho=460, alto=560, pose=None):
         P = self.abrir(nombre)
         d = self.cam.d
         if modo not in ("textura", "arcilla", "malla", "normales"):
             raise Fallo("modo: textura, arcilla, malla o normales")
-        V, F, N, uv, tg = P.S.esquinas()
+        if pose and (pose not in poses.POSES or P.rigida):
+            raise Fallo(f"pose: {', '.join(poses.POSES)} (solo ropa en capas)")
+        V0, N0, B = P.S.V, P.S.N, cuerpo()
+        try:
+            if pose:
+                from .gl import normales
+                P.S.V = poses.posar(V0, P.S.W, pose)
+                P.S.N = normales(P.S.V[P.S.F].reshape(-1, 3), np.arange(3 * len(P.S.F)).reshape(-1, 3))
+                P.S.N = _promedio(P.S.N, P.S.FN, len(N0))
+            V, F, N, uv, tg = P.S.esquinas()
+        finally:
+            P.S.V, P.S.N = V0, N0
+        if pose:
+            d.malla("cuerpo", poses.posar_cuerpo(pose), B.F, color=(1, .25, .65, 1))
         for k in P.tex:
             d.textura(k, P.tex[k])
         d.malla("p", V, F, N, uv, tg, texturas=modo in ("textura", "normales"), color=(.62, .64, .70, 1))
         d.quitar("lineas"), d.quitar("jaula")
         if modo == "malla":
-            d.malla("lineas", P.S.V, P.S.F, color=(.08, .10, .2, .75), lineas=True)
+            d.malla("lineas", poses.posar(V0, P.S.W, pose) if pose else V0, P.S.F, color=(.08, .10, .2, .75), lineas=True)
         if jaula and not P.rigida:
             d.malla("jaula", P.jaula()["V"], cuerpo().JF, color=(.9, .2, .1, .8), lineas=True)
         a, b = V.min(0), V.max(0)
@@ -330,6 +353,8 @@ class Taller:
             fs.append(self.cam.foto(ancho, alto, g, h, dist, foco, modo={"arcilla": 2, "malla": 2, "normales": 1}.get(modo, 0),
                                     visibles=None if maniqui else {"p", "lineas", "jaula"}))
         d.quitar("lineas"), d.quitar("jaula")
+        if pose:
+            d.malla("cuerpo", B.V, B.F, color=PIEL)
         return fs
 
     def hoja_texturas(self, nombre, lado=512):

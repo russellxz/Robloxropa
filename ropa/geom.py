@@ -176,3 +176,14 @@ def reducir(V, F, objetivo, fijo):
         for w in vecinos(a):
             meter(min(a, w), max(a, w))
     return V, np.array([f for f, v in zip(F, vivo) if v], np.int32)
+
+
+def baricentricas(q, T):
+    """Coordenadas baricéntricas de los puntos q en sus triángulos T (n×3×3)."""
+    a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    u, v, w = b - a, c - a, q - a
+    uu, uv, vv, wu, wv = (u * u).sum(1), (u * v).sum(1), (v * v).sum(1), (w * u).sum(1), (w * v).sum(1)
+    D = np.maximum(uu * vv - uv * uv, 1e-14)
+    s, t = (vv * wu - uv * wv) / D, (uu * wv - uv * wu) / D
+    r = np.clip(np.stack([1 - s - t, s, t], 1), 0, 1)
+    return r / np.maximum(r.sum(1, keepdims=True), 1e-9)

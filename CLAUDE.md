@@ -60,17 +60,24 @@ Añadido por la IA; lo de arriba son las instrucciones originales. Además: el M
 - Ventana en vivo y acceso directo «Robloxropa».
 - Primera prenda: `prendas/ChaquetaOcaso` (solo en el equipo, no en Git).
 
+## Probado en Roblox Studio (22 dic 2026)
+- La primera versión de ChaquetaOcaso se subió como modelo de prueba (sin ponerla a la venta): llegan bien tamaño, huesos, 4 mapas y las dos jaulas (WrapLayer), y `ValidateUGCAccessoryAsync` da **PASSED**.
+- Se adapta a cuerpos bloque, clásicos y al avatar grande (R15) de la persona.
+- Fallo encontrado y corregido: los pesos se calculaban por posición y el costado se iba con el brazo. Ahora salen de las costuras (`solido.hasta_sisa`). El reparto nuevo se comprobó en Studio en memoria (EditableMesh), sin subirlo.
+- Los FBX deben llevar la fecha fija `exporta.FECHA`: con otra, Roblox no los lee.
+- Studio gira la malla 180° al importar (izquierda = -x).
+
 ## Falta
-1. **Importar la chaqueta en Roblox Studio** y pasar el Accessory Fitting Tool. Hasta entonces nada está confirmado por Roblox.
-2. Con el Accessory en Workspace, usar el MCP de Roblox Studio: habilidad `rbx-ugc-validation` (`ValidateUGCAccessoryAsync`) y corregir aquí lo que salga.
-3. Probar un accesorio rígido en Studio.
+1. Importar el FBX corregido de ChaquetaOcaso y repetir el validador oficial. **La persona pidió no subir nada más: preguntar antes.**
+2. Probar en Studio un accesorio rígido y las demás prendas; probar el MCP desde ChatGPT.
 
 ## Puntos débiles conocidos
-- La jaula exterior deja fuera entre el 5% y el 20% de los vértices (Roblox rechaza desde 65%) y añade algunos cruces en las axilas.
-- La malla tiene entre 0% y 10% de caras que se atraviesan (forro y pliegues); Roblox no publica el límite.
-- La cabeza del maniquí tapa el escote de los cuellos redondos.
+- Con el brazo muy adelantado (correr) asoma algo de hombro por delante de la axila; con la pierna muy levantada se ve piel en la ingle (pantalón, short) y se cuela entre la tela (vestido, falda). `capturar(pose=...)` lo enseña y `validar` avisa si la tela se estira de más.
+- La jaula exterior deja fuera entre el 5% y el 20% de los vértices (Roblox rechaza desde 65%) y añade cruces en las axilas.
+- La malla tiene entre 0% y 11% de caras que se atraviesan (forro y pliegues); Roblox no publica el límite.
+- En cuerpos estrechos los dibujos de la espalda se estrechan con la tela.
 
 ## Mapa del código (`ropa/`)
-cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · extras (tirador, cordones) · rigido (accesorios) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
+cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
 
 Entorno: `~/.robloxropa/venv` (fuera de OneDrive). Reinstalar: `python instalar.py`. Pruebas: `python -m unittest discover tests`.
