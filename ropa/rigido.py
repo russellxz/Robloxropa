@@ -630,6 +630,7 @@ class Rigido:
     def esquinas(self):
         ll = np.c_[self.F.ravel(), self.FN.ravel(), self.FU.ravel()]
         u, inv = np.unique(ll, axis=0, return_inverse=True)
+        self.de = u[:, 0]
         F = inv.reshape(-1, 3).astype(np.int32)
         V, N, uv = self.V[u[:, 0]], self.N[u[:, 1]], self.UV[u[:, 2]]
         return V, F, N, uv, tangentes(V, F, N, uv)

@@ -17,7 +17,7 @@ in vec3 P,N; in vec2 T; in vec4 G; in vec4 L; out vec4 salida;
 float ggx(float nh,float a){float a2=a*a;float d=nh*nh*(a2-1.)+1.;return a2/(3.1416*d*d);}
 float smith(float x,float k){return x/(x*(1.-k)+k);}
 float sombra(){vec3 q=L.xyz/L.w*.5+.5;if(q.z>1.)return 1.;float s=0.;
- for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++)s+=texture(t_som,vec3(q.xy+vec2(i,j)*.0011,q.z-.0022));return s/25.;}
+ for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++)s+=texture(t_som,vec3(q.xy+vec2(i,j)*.0006,q.z-.0022));return s/25.;}
 void main(){
  vec3 n=normalize(N);vec3 V=normalize(ojo-P);
  vec3 alb=color.rgb;float r=.85,m=0.;
@@ -90,7 +90,7 @@ class Dibujante:
         self.pl = ctx.program(VS_L, FS_L)
         self.pf = ctx.program(VS_F, FS_F)
         self.fondo = ctx.vertex_array(self.pf, [])
-        self.som = ctx.depth_texture((2048, 2048))
+        self.som = ctx.depth_texture((4096, 4096))
         self.som.compare_func = "<="
         self.fsom = ctx.framebuffer(depth_attachment=self.som)
         self.obj, self.tex = {}, {}
@@ -107,7 +107,8 @@ class Dibujante:
         t.anisotropy = 8.
         self.tex[k] = t
 
-    def malla(self, k, V, F, N=None, uv=None, tan=None, color=(.8, .8, .82, 1), texturas=False, lineas=False):
+    def malla(self, k, V, F, N=None, uv=None, tan=None, color=(.8, .8, .82, 1), texturas=False, lineas=False, tx=""):
+        """tx: prefijo de las texturas de esta malla (cada prenda de un conjunto lleva las suyas)."""
         self.quitar(k)
         V = np.asarray(V, np.float32)
         F = np.asarray(F, np.int32)
@@ -124,7 +125,17 @@ class Dibujante:
             va=self.ctx.vertex_array(self.pr, [(b, "3f 3f 2f 4f", "pos", "nor", "uv", "tan")], ib),
             vs=self.ctx.vertex_array(self.ps, [(pos, "3f", "pos")], ib),
             vl=self.ctx.vertex_array(self.pl, [(pos, "3f", "pos")], ie),
-            bufs=(b, ib, pos, ie), color=color, texturas=texturas, lineas=lineas)
+            bufs=(b, ib, pos, ie), color=color, texturas=texturas, lineas=lineas, tx=tx, datos=np.hstack([V, N, uv, tan]).astype("f4"))
+
+    def mover(self, k, V, N, tan=None):
+        """Cambia posiciones y normales de una malla ya cargada (animación)."""
+        o = self.obj[k]
+        d = o["datos"]
+        d[:, :3], d[:, 3:6] = V, N
+        if tan is not None:
+            d[:, 8:11] = tan
+        o["bufs"][0].write(d.tobytes())
+        o["bufs"][2].write(d[:, :3].tobytes())
 
     def quitar(self, k):
         o = self.obj.pop(k, None)
@@ -136,7 +147,11 @@ class Dibujante:
         c = self.ctx
         ks = [k for k in self.obj if visibles is None or k in visibles]
         solidos = [k for k in ks if self.obj[k]["color"][3] >= 1 and not self.obj[k]["lineas"]]
-        luz = orto(3.4, .1, 20.) @ mirar(np.array([-.55, .85, .75]) * 8, (0, 0, 0))
+        a = np.min([self.obj[k]["datos"][:, :3].min(0) for k in solidos], 0) if solidos else np.full(3, -3.)
+        b = np.max([self.obj[k]["datos"][:, :3].max(0) for k in solidos], 0) if solidos else np.full(3, 3.)
+        cen, ra = (a + b) / 2, max(float(np.linalg.norm(b - a)) / 2, 1.)
+        d = np.array([-.55, .85, .75])
+        luz = orto(ra * 1.02, .1, 2 * ra + 2) @ mirar(cen + d / np.linalg.norm(d) * (ra + 1), cen)
         c.enable(moderngl.DEPTH_TEST)
         c.disable(moderngl.BLEND | moderngl.CULL_FACE)
         self.fsom.use()
@@ -160,15 +175,15 @@ class Dibujante:
         self.pr["luz"].write(luz.T.astype("f4").tobytes())
         self.pr["ojo"] = tuple(map(float, ojo))
         self.pr["modo"] = modo
-        for i, k in enumerate(("alb", "nor", "rgh", "mtl")):
-            self.tex[k].use(i)
-            self.pr["t_" + k] = i
         self.som.use(5)
         self.pr["t_som"] = 5
         for k in solidos:
             o = self.obj[k]
             self.pr["color"] = o["color"]
             self.pr["texturas"] = int(o["texturas"])
+            for i, q in enumerate(("alb", "nor", "rgh", "mtl")):
+                self.tex[o["tx"] + q if o["texturas"] else q].use(i)
+                self.pr["t_" + q] = i
             o["va"].render()
         self.pl["mvp"].write(mvp.T.astype("f4").tobytes())
         c.enable(moderngl.BLEND)

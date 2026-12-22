@@ -87,6 +87,8 @@ def ajustar(S, margen=.018, vueltas=14, suavidad=.8, tangente=1.):
         D[libre] = splu(M.tocsc()).solve(J.T @ (w_ * t)).reshape(-1, 3)
         if s > 5 and (r > .004).mean() < .01:
             break
+    # Roblox pide que ningún punto movido de la jaula quede a más de 0,60 studs de la prenda; desde la interior puede alejarse lo que haga falta
+    lejos = max(.57, float(np.linalg.norm(X - geom.cercano(X, Vu, Fu, g, gf)[0], axis=1).max()) + margen)
     # nunca hacia dentro, ni más lejos de lo que admite el validador, ni al otro lado entre las piernas
     N0 = normales(Vu, Fu)
 
@@ -94,7 +96,7 @@ def ajustar(S, margen=.018, vueltas=14, suavidad=.8, tangente=1.):
         h = (D * N0).sum(1)
         D = D + N0 * np.where(toca > 0, np.maximum(.002 - h, 0), 0)[:, None]
         l = np.linalg.norm(D, axis=1)
-        D = D * np.minimum(1, .57 / np.maximum(l, 1e-9))[:, None]
+        D = D * np.minimum(1, lejos / np.maximum(l, 1e-9))[:, None]
         for lado, gr in ((1, 4), (-1, 5)):
             x, x0 = (Vu + D)[:, 0] * lado, Vu[:, 0] * lado
             tope = np.minimum(.003, x0)                  # si la plantilla ya está más cerca del centro, no la mete
@@ -112,6 +114,38 @@ def ajustar(S, margen=.018, vueltas=14, suavidad=.8, tangente=1.):
         f = np.zeros(n)
         f[np.unique(Fu[ma])] = .5
         D = limites(suavizar(D, E, (f * toca)[:, None], 1) * (1 - .04 * f[:, None]))
+    FP = S.F.astype(np.int32)
+    for _ in range(30):                                  # los que se queden lejos de la tela se acercan a ella, o vuelven a su sitio si están en el borde
+        m = np.where((toca > 0) & (np.linalg.norm(D, axis=1) > 1e-6))[0]
+        q, _, h = geom.cercano((Vu + D)[m], S.V, FP, np.full(len(m), -1), np.zeros(len(FP), np.int64))
+        mal = h > .565
+        if not mal.any():
+            break
+        i = m[mal]
+        fuera = ((q[mal] - (Vu + D)[i]) * N0[i]).sum(1) > 0      # la tela está más afuera: empuja; si no, recoge
+        D[i] = np.where(fuera[:, None], D[i] + N0[i] * .05, D[i] * .8)
     OV = V + D[inv]
     tocado, d = toca > 0, np.linalg.norm(D, axis=1)
     return dict(V=OV, tocado=tocado[inv], d=d[inv])
+
+
+def empujar(V, W, debajo):
+    """La prenda (V, W) puesta encima de otra: cada punto se aparta lo que la jaula exterior de la de debajo sobresale de la interior,
+    que es como Roblox superpone la ropa en capas."""
+    B = cuerpo()
+    uni, inv = np.unique(B.JV.round(4), axis=0, return_inverse=True)
+    F = inv.ravel()[B.JF].astype(np.int32)
+    D = np.zeros_like(uni)
+    D[inv.ravel()] = debajo - B.JV
+    parte = np.zeros(len(uni), int)
+    parte[inv.ravel()] = GRUPO[B.parte_jaula]
+    gf = parte[F].min(1).astype(np.int64)
+    out = V.copy()
+    for g in np.unique(GRUPO):
+        w = W[:, GRUPO == g].sum(1)
+        m = np.where(w > 0)[0]
+        if len(m):
+            q, c, _ = geom.cercano(V[m], uni, F, np.full(len(m), g), gf)
+            ok = c >= 0
+            out[m[ok]] += w[m[ok], None] * (geom.baricentricas(q[ok], uni[F[c[ok]]])[:, :, None] * D[F[c[ok]]]).sum(1)
+    return out

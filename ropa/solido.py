@@ -5,7 +5,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import splu
 
 from . import geom, simul
-from .cuerpo import PARTES, cuerpo
+from .cuerpo import APERTURA, PARTES, cuerpo, cuerpo_base, esta_abierta
 from .gl import normales
 from .malla import aristas_quads, suavizar
 
@@ -29,10 +29,35 @@ def hasta_sisa(P, Q, manga):
     return np.where(en, d, -d)
 
 
+def reposo(X, W):
+    """De la postura abierta a la de la plantilla."""
+    from .pose import giros
+    R, t = giros(APERTURA, cuerpo_base().huesos)
+    M = np.einsum("nk,kij->nij", W, R)
+    return np.linalg.solve(M, (X - W @ t)[..., None])[..., 0]
+
+
+def abrir(X, W):
+    from .pose import giros
+    R, t = giros(APERTURA, cuerpo_base().huesos)
+    return np.einsum("nk,kij,nj->ni", W, R, X) + W @ t
+
+
 def pesos(P, base, sisa=None, pierna=None):
+    """Pesos R15 por vértice; si se está cosiendo con las piernas abiertas, los busca en la postura de la plantilla."""
+    if base != "pantalon" or not esta_abierta():
+        return _pesos(P, base, sisa, pierna)
+    X = P
+    for _ in range(6):
+        W = _pesos(X, base, sisa, pierna)
+        X = X + (reposo(P, W) - X) * .8
+    return _pesos(X, base, sisa, pierna)
+
+
+def _pesos(P, base, sisa=None, pierna=None):
     """Pesos R15 por vértice (n×15), suaves en hombro, codo, cintura, cadera y rodilla.
     sisa: ver hasta_sisa.  pierna: ±1 en los vértices cosidos a una pernera."""
-    J = cuerpo().huesos
+    J = cuerpo_base().huesos
     W = np.zeros((len(P), len(PARTES)))
     k = {p: i for i, p in enumerate(PARTES)}
     x, y = P[:, 0], P[:, 1]
@@ -59,7 +84,7 @@ def pesos(P, base, sisa=None, pierna=None):
         bajo = np.ones(len(P))
     falda = base != "pantalon"
     pie = _suave((J["LeftUpperLeg"][1] + .10 - y) / (.55 if falda else .30)) * bajo * (.92 if falda else 1)
-    lado = _suave(x / (.24 if falda else .06) + .5)
+    lado = _suave(x / (.24 if falda else .44) + .5)     # ancho: con un cambio brusco la entrepierna se vuelve del revés al cerrar las piernas
     if pierna is not None:
         lado = np.where(pierna == 0, lado, pierna > 0)
     rod = _suave((J["LeftLowerLeg"][1] + .13 - y) / .26)
@@ -168,6 +193,29 @@ def despinzar(P, ori, Q):
     return P, ori, Q
 
 
+class Piernas:
+    """Busca el punto más cercano sin saltar de una pernera a la otra, que se tocan."""
+
+    def __init__(self, lp):
+        self.lp = lp                                     # por vértice: ±1 en cada pernera, 0 en el resto; None si no hay perneras
+
+    def lado(self, F):
+        s = self.lp[F].sum(1)
+        return np.sign(s)
+
+    def __call__(self, X, V, F, lx=None):
+        """lx: lado de cada punto (0 = el de su x).  Devuelve como geom.cercano."""
+        F = F.astype(np.int32)
+        if self.lp is None:
+            return geom.cercano(X, V, F, np.full(len(X), -1), np.zeros(len(F), np.int64))
+        s = self.lado(F)
+        i = np.r_[np.where(s >= 0)[0], np.where(s <= 0)[0]]
+        g = np.r_[np.ones((s >= 0).sum(), np.int64), np.full((s <= 0).sum(), 2)]
+        lx = np.where(lx == 0, np.sign(X[:, 0]), lx)
+        q, c, h = geom.cercano(X, V, F[i], np.where(lx >= 0, 1, 2), g)
+        return q, i[c], h
+
+
 class Solido:
     """Malla final.  Vértices V con pesos W; triángulos F con UV (FU→UV) y normales (FN→N)."""
 
@@ -185,8 +233,16 @@ class Solido:
         Eb, Fq = aristas_quads(pat.Q), np.vstack([pat.Q[:, [0, 1, 2]], pat.Q[:, [0, 2, 3]]]).astype(np.int32)
         lib = np.ones(len(P))
         lib[geom.aristas_borde(Fq).ravel()] = 0
+        abre = np.zeros(len(P))                          # las perneras se solapan a propósito: se miran con las piernas abiertas
+        if getattr(pat, "medio", 0) < 0:
+            hip = np.unique(np.concatenate([p.idx.ravel() for p in pat.paneles if p.info.get("tipo") != "pierna"]))
+            for p in pat.paneles:
+                if p.info.get("tipo") == "pierna":
+                    abre[p.idx] = p.info["lado"]
+            abre[hip] = 0
+            abre *= np.clip(P[hip, 1].min() - P[:, 1], 0, None) * .5
         for _ in range(14):              # deshace pliegues que se atraviesan
-            m = geom.cruces(P, Fq)
+            m = geom.cruces(P + abre[:, None] * [1, 0, 0], Fq)
             if m.mean() < .004:
                 break
             c = np.zeros(len(P))
@@ -197,7 +253,7 @@ class Solido:
             P = P + g * np.maximum(off - d, 0)[:, None]
         for s in (1, -1):
             m = pat.lado == s
-            P[m, 0] = s * np.maximum(P[m, 0] * s, .008)
+            P[m, 0] = s * np.maximum(P[m, 0] * s, getattr(pat, "medio", .008))
         # 2. los cuellos doblados son pieza aparte: su cara buena es la que queda a la vista
         Q, qp, ori = pat.Q.copy(), pat.qp, np.arange(len(P))
         self.nodo = [p.idx.copy() for p in pat.paneles]
@@ -217,15 +273,35 @@ class Solido:
         P, ori, Q = P[usados], ori[usados], re[Q]
         self.nodo = [re[n] for n in self.nodo]
         P, ori, Q = despinzar(P, ori, Q)
+        self._quads, self._qp = Q, qp
         # la diagonal de cada cuadrilátero sigue el pliegue
         d1, d2 = np.linalg.norm(P[Q[:, 0]] - P[Q[:, 2]], axis=1), np.linalg.norm(P[Q[:, 1]] - P[Q[:, 3]], axis=1)
         F = np.where((d1 <= d2)[:, None, None], Q[:, [[0, 1, 2], [0, 2, 3]]], Q[:, [[0, 1, 3], [1, 2, 3]]]).reshape(-1, 3)
         CU = np.where((d1 <= d2)[:, None, None], np.array([[0, 1, 2], [0, 2, 3]]), np.array([[0, 1, 3], [1, 2, 3]])).reshape(-1, 3)
         ft = np.repeat(np.arange(len(Q)), 2)
-        N = normales(P, F)
         n0 = len(P)
+        if e.get("despejar", True):
+            antes = P
+            P = self._despejar(P, F, base, ori)
+            D = np.zeros((M.shape[1], 3))
+            D[ori] = P - antes
+            self.x = x = x + M @ D                       # la tela fina sigue el arreglo: de ella salen los adornos y las texturas
+        if callable(extras):
+            extras = extras(x)
+        N = normales(P, F)
         self.manga = np.array([p.info.get("tipo") == "manga" for p in pat.paneles])
         sisa = hasta_sisa(P, Q, self.manga[qp])
+        lp = None
+        if base == "pantalon":
+            lp, cu_, pi_ = np.zeros(n0), np.zeros(n0, bool), np.zeros((2, n0), bool)
+            for k, p in enumerate(pat.paneles):
+                if p.info.get("tipo") == "pierna":
+                    lp[self.nodo[k]] = p.info["lado"]
+                    pi_[int(p.info["lado"] > 0)][self.nodo[k]] = True
+                else:
+                    cu_[self.nodo[k]] = True
+            lp[cu_ | pi_.all(0)] = 0                     # la tira de la entrepierna es de las dos
+        cerca = Piernas(lp)
         # 3. forro: copia hacia dentro, más ligera, unida por los bordes
         g = e["grosor"]
         E = aristas_quads(Q)
@@ -257,7 +333,7 @@ class Solido:
                 f_ = F_[mueve[F_].any(1)]
                 bar = np.vstack([np.eye(3), np.full((1, 3), 1 / 3), [[.5, .5, 0], [0, .5, .5], [.5, 0, .5]]])
                 X = np.einsum("sk,fka->fsa", bar, V_[f_]).reshape(-1, 3)
-                q, c, _ = geom.cercano(X, P, Fp, np.full(len(X), -1), np.zeros(len(Fp), np.int64))
+                q, c, _ = cerca(X, P, Fp, None if lp is None else np.repeat(cerca.lado(f_), len(bar)))
                 m = Np[Fp[c]].mean(1)
                 m /= np.linalg.norm(m, axis=1, keepdims=True)
                 h = np.maximum(((X - q) * m).sum(1) + .008, 0)
@@ -274,11 +350,19 @@ class Solido:
         Pi = ajustar(Pi, F, ~fijo & ~fina, 6)
         for s in (1, -1):
             m = pat.lado[ori] == s
-            Pi[m, 0] = s * np.maximum(Pi[m, 0] * s, .012)
+            Pi[m, 0] = s * np.maximum(Pi[m, 0] * s, getattr(pat, "medio", .008) + .004)
         nb_ = len(bd)
         ex = sum(len(z["F"]) for z in extras)
         obj = max(presupuesto - len(F) - 2 * nb_ - ex, 2 * nb_)
-        Vi, Fi = geom.reducir(Pi, F[:, ::-1], min(obj, int(len(F) * .75)), fijo)
+        # en la entrepierna y la axila el forro calca la tela: con triángulos grandes cortaría por el aire al abrir piernas o brazos
+        calca = np.zeros(n0, bool)
+        if lp is not None:
+            yc = P[cu_, 1].min()
+            calca = (np.abs(P[:, 0]) < .30) & (np.abs(P[:, 1] - yc) < .24) & (np.abs(P[:, 2]) < .34)
+        elif base == "superior":
+            calca = (np.abs(sisa) < .16) & (P[:, 1] < cuerpo().huesos["LeftUpperArm"][1] - .10) & (P[:, 1] > cuerpo().huesos["LeftUpperArm"][1] - .62)
+        calca &= ~fina
+        Vi, Fi = geom.reducir(Pi, F[:, ::-1], min(obj, int(len(F) * .75)), fijo | calca)
         us = np.unique(Fi)
         re = np.full(n0, -1)
         re[us] = n0 + np.arange(len(us))
@@ -371,10 +455,11 @@ class Solido:
         for lado in (True, False):
             m, c_ = np.where((sisa[us] > 0) == lado)[0], F[ft_m == lado].astype(np.int32)
             if len(m) and len(c_):
-                q_, t_, _ = geom.cercano(self.V[n0:][m], P, c_, np.full(len(m), -1), np.zeros(len(c_), np.int64))
+                q_, t_, _ = cerca(self.V[n0:][m], P, c_, None if lp is None else lp[us[m]])
                 Wi[m] = (geom.baricentricas(q_, P[c_[t_]])[:, :, None] * W[c_[t_]]).sum(1)
-        Wi[fijo[us]] = W[us[fijo[us]]]
+        Wi[(fijo | calca)[us]] = W[us[(fijo | calca)[us]]]
         self.W = np.vstack([W, podar(Wi)])
+        self.cerca = Piernas(None if lp is None else np.r_[lp, lp[us]])
         self._forro_doblado(P, F[~fina[F[:, 0]]].astype(np.int32), Fi, np.r_[np.zeros(n0, bool), ~(fijo | fina)[us]])
         self.ori = ori
         # 6. extras rígidos cosidos encima (tirador, botones, cordones)
@@ -387,9 +472,86 @@ class Solido:
             self.N = np.vstack([self.N, normales(z["V"], z["F"]) if z.get("N") is None else z["N"]])
             self.FN = np.vstack([self.FN, z["F"] + nn])
             self.zona = np.r_[self.zona, np.full(len(z["F"]), 3 + q)]
+            if z.get("pegado"):                          # piezas largas: cada punto sigue a la tela que tiene debajo
+                q_, t_, _ = geom.cercano(np.asarray(z["V"], float), self.V[:n0], F.astype(np.int32), np.full(len(z["V"]), -1), np.zeros(len(F), np.int64))
+                self.W = np.vstack([self.W, podar((geom.baricentricas(q_, self.V[F[t_]])[:, :, None] * self.W[F[t_]]).sum(1))])
+                continue
             w = self.W[[np.linalg.norm(self.V[:n0] - z["ancla"], axis=1).argmin()]]
             self.W = np.vstack([self.W, np.repeat(w, len(z["V"]), 0)])
         self.extras = list(extras)
+
+    def _despejar(self, P, F, base, ori, holgura=.014):
+        """Dobla prenda y cuerpo en varias posturas y aparta la tela (en reposo) allí donde el cuerpo la atravesaría."""
+        from .pose import ANIMACIONES, POSES, de_animacion, giros
+        pat, B = self.pat, cuerpo()
+        nodo = np.full(len(pat.P), -1)
+        nodo[ori] = np.arange(len(ori))
+        manga = np.array([p.info.get("tipo") == "manga" for p in pat.paneles])
+        lp = None
+        if base == "pantalon":
+            lp, cu, pi = np.zeros(len(P)), np.zeros(len(P), bool), np.zeros((2, len(P)), bool)
+            for p in pat.paneles:
+                i = nodo[p.idx.ravel()]
+                if p.info.get("tipo") == "pierna":
+                    lp[i] = p.info["lado"]
+                    pi[int(p.info["lado"] > 0)][i] = True
+                else:
+                    cu[i] = True
+            lp[cu | pi.all(0)] = 0
+        sisa = hasta_sisa(P, self._quads, manga[self._qp]) if base == "superior" else None
+        W = pesos(P, base, sisa, pat.lado[ori])
+        cerca, Fc = Piernas(lp), F.astype(np.int32)
+        bar = np.vstack([np.eye(3), np.full((1, 3), 1 / 3), [[.5, .5, 0], [0, .5, .5], [.5, 0, .5]]])
+        C = np.einsum("sk,fka->fsa", bar, B.V[B.F]).reshape(-1, 3)              # puntos de la piel
+        cp = np.repeat(B.parte[B.F[:, 0]], len(bar))
+        C, i = np.unique(np.round(C, 3), axis=0, return_index=True)
+        cp = cp[i]
+        pierna = np.where(np.isin(cp, [PARTES.index("Left" + k) for k in ("UpperLeg", "LowerLeg", "Foot")]), 1, np.where(np.isin(cp, [PARTES.index("Right" + k) for k in ("UpperLeg", "LowerLeg", "Foot")]), -1, 0))
+        no = [PARTES.index(k) for k in (("Head", "LeftHand", "RightHand") + (("LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm") if base != "superior" else ()))]
+        dentro = ~np.isin(cp, no)
+        q, c, h = cerca(C, P, Fc, None if lp is None else pierna)
+        n = normales(P, F)[Fc[c]].mean(1)
+        s = ((C - q) * n).sum(1)
+        bo = P[np.unique(geom.aristas_borde(F))]
+        lejos = np.min(np.stack([np.linalg.norm(C - b, axis=1) for b in bo]), 0) > .05
+        m = dentro & lejos & (s < 0) & (h < .75)          # piel tapada en reposo
+        C, cp, pierna = C[m], cp[m], pierna[m]
+        G = [giros(k) for k in POSES if k != "sentado"] + [de_animacion(a, t) for a, t in (("caminar", .26), ("caminar", .79), ("correr", .16), ("correr", .5), ("bailar", .12), ("bailar", .62)) if a in ANIMACIONES]
+        E = aristas_quads(self._quads)
+
+        def liso(V):
+            """Hacia fuera sin seguir cada pliegue: así el empuje no abre picos."""
+            n = suavizar(normales(V, F), E, np.full((len(V), 1), .6), 4)
+            return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        P0 = P.copy()
+        for _ in range(4):
+            D = np.zeros_like(P)
+            for R, t in G:
+                M = np.einsum("nk,kij->nij", W, R)
+                V = np.einsum("nij,nj->ni", M, P) + W @ t
+                X = np.einsum("nij,nj->ni", R[cp], C) + t[cp]
+                q, c, h = cerca(X, V, Fc, None if lp is None else pierna)
+                n = normales(V, F)[Fc[c]].mean(1)
+                n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+                s = ((X - q) * n).sum(1)
+                k = np.where((s > -holgura) & (s > -.98 * h) & (h < .20) & (np.abs(s) > .55 * h - .004))[0]
+                if not len(k):
+                    continue
+                b = geom.baricentricas(q[k], V[Fc[c[k]]])
+                u = np.zeros(len(P))                     # empuje de cada vértice: el mayor que le pidan
+                for j in range(3):
+                    np.maximum.at(u, Fc[c[k], j], np.minimum(s[k] + holgura, .05) * np.minimum(1, b[:, j] * 2))
+                d = np.einsum("nji,nj->ni", M, liso(V)) * u[:, None]
+                D = np.where((np.linalg.norm(d, axis=1) > np.linalg.norm(D, axis=1))[:, None], d, D)
+            if not D.any():
+                break
+            S = suavizar(D, E, np.full((len(P), 1), .7), 5)          # reparte el arreglo entre los vecinos para no dejar bultos
+            a, b_ = np.linalg.norm(D, axis=1).max(), np.linalg.norm(S, axis=1).max()
+            P = P + S * min(a / max(b_, 1e-9), 2.2)
+            d = P - P0
+            l = np.linalg.norm(d, axis=1, keepdims=True)
+            P = P0 + d * np.minimum(1, .13 / np.maximum(l, 1e-9))
+        return P
 
     def _forro_doblado(self, P, Fo, Fi, mueve, vueltas=6):
         """Los triángulos del forro son grandes y al doblar la prenda cortarían la cara: los mete lo justo, mirando cada pose."""
@@ -404,7 +566,7 @@ class Solido:
         def asoma(V, F_, tol):
             """Cuánto sobresale de la cara cada punto de muestra del forro."""
             X = np.einsum("sk,fka->fsa", bar, V[F_]).reshape(-1, 3)
-            q, c, _ = geom.cercano(X, V[:n0], Fo, np.full(len(X), -1), np.zeros(len(Fo), np.int64))
+            q, c, _ = self.cerca(X, V[:n0], Fo, None if self.cerca.lp is None else np.repeat(self.cerca.lado(F_), len(bar)))
             m = normales(V[:n0], Fo)[Fo[c]].mean(1)
             m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
             h = ((X - q) * m).sum(1) + tol
@@ -415,7 +577,7 @@ class Solido:
         def hundida(V, tol):
             """Al revés: puntos de la cara (fondo de los pliegues) que quedan por detrás del forro.  Devuelve triángulo, pesos, empuje y dirección."""
             X = np.einsum("sk,fka->fsa", bo, V[Fo]).reshape(-1, 3)
-            q, c, _ = geom.cercano(X, V, Fi.astype(np.int32), np.full(len(X), -1), np.zeros(len(Fi), np.int64))
+            q, c, _ = self.cerca(X, V, Fi, None if self.cerca.lp is None else np.repeat(self.cerca.lado(Fo), len(bo)))
             T = V[Fi[c]]
             m = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])          # el forro mira al cuerpo
             m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
@@ -472,6 +634,7 @@ class Solido:
         """Vértices desdoblados (posición+normal+uv+tangente) para dibujar y hornear."""
         ll = np.c_[self.F.ravel(), self.FN.ravel(), self.FU.ravel()]
         u, inv = np.unique(ll, axis=0, return_inverse=True)
+        self.de = u[:, 0]                               # vértice de la malla al que corresponde cada esquina
         F = inv.reshape(-1, 3).astype(np.int32)
         V, N, uv = self.V[u[:, 0]], self.N[u[:, 1]], self.UV[u[:, 2]]
         return V, F, N, uv, tangentes(V, F, N, uv)

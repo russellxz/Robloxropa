@@ -75,12 +75,106 @@ def caja(cen, ejes, tam, bisel=.25):
     return dict(V=W, F=F, uv=np.array(uv), FU=np.array(FU, np.int32), caja=(2 * tx, 2 * ty))
 
 
+def aro(P, normal, r, lados=4):
+    """Aro cerrado: un hilo grueso a lo largo del polígono plano P (eslabones, triángulos huecos)."""
+    P, z = np.asarray(P, float), np.asarray(normal, float) / np.linalg.norm(normal)
+    n = len(P)
+    d = np.roll(P, -1, 0) - P
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    l = np.cross(z, d)                                   # hacia un lado de cada tramo
+    m = l + np.roll(l, 1, 0)
+    m /= np.maximum((m * l).sum(1, keepdims=True), .35)  # inglete en las esquinas
+    a = (np.arange(lados) + .5) * 2 * np.pi / lados
+    V = (P[:, None] + r * (np.cos(a)[None, :, None] * m[:, None] + np.sin(a)[None, :, None] * z)).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(n), np.arange(lados), indexing="ij")
+    q = lambda i, j: (i % n) * lados + j % lados
+    A, B, C, D = q(i, j), q(i, j + 1), q(i + 1, j + 1), q(i + 1, j)
+    F = np.vstack([np.stack([A, B, C], -1).reshape(-1, 3), np.stack([A, C, D], -1).reshape(-1, 3)]).astype(np.int32)
+    w, h = 2 * np.pi * r, np.linalg.norm(np.roll(P, -1, 0) - P, axis=1).max()
+    k = (j / lados * w).ravel()
+    uv = np.vstack([np.stack([k + u * w / lados, np.full(k.shape, v * h)], -1) for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))])
+    t = np.arange(len(k))
+    FU = np.vstack([np.stack([t, t + len(k), t + 2 * len(k)], -1), np.stack([t, t + 2 * len(k), t + 3 * len(k)], -1)]).astype(np.int32)
+    x = V[F] - P.mean(0)
+    if np.einsum("ij,ij->", x[:, 0], np.cross(x[:, 1], x[:, 2])) < 0:
+        F, FU = F[:, ::-1], FU[:, ::-1]
+    return dict(V=V, F=F, uv=uv, FU=FU, caja=(float(w), float(h)))
+
+
+def domo(c, n, r, alto=.5, lados=8):
+    """Botón a presión: media esfera achatada con base."""
+    z, x, y = _marco(np.asarray(n, float), np.array([0, 1., .1]))
+    a = np.arange(lados) * 2 * np.pi / lados
+    aros = [(r, -.25 * r), (r, .12 * r), (.72 * r, alto * r * .8)]
+    V = np.vstack([c + rr * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y) + h * z for rr, h in aros] + [[c + alto * r * z], [c - .25 * r * z]])
+    m, F = len(aros) * lados, []
+    for i in range(lados):
+        k = (i + 1) % lados
+        for f in range(len(aros) - 1):
+            p, q = f * lados, (f + 1) * lados
+            F += [(p + i, p + k, q + k), (p + i, q + k, q + i)]
+        F += [(m - lados + i, m - lados + k, m), (k, i, m + 1)]
+    F = np.array(F, np.int32)
+    v = V[F] - V.mean(0)
+    if np.einsum("ij,ij->", v[:, 0], np.cross(v[:, 1], v[:, 2])) < 0:
+        F = F[:, ::-1]
+    uv = np.stack([(V - c) @ x + r, (V - c) @ y + r], -1)
+    uv[:lados] = r + (uv[:lados] - r) * 1.0 + 0
+    uv[lados:2 * lados] = r + (uv[lados:2 * lados] - r) * .86
+    uv[m + 1] = [r * .9, r * 1.1]
+    return dict(V=V, F=F, uv=uv, FU=F.copy(), caja=(2 * r, 2 * r))
+
+
+def juntar(L):
+    """Une piezas iguales que comparten el mismo trozo de textura."""
+    V, F, FU, uv, a, b = [], [], [], [], 0, 0
+    for z in L:
+        V.append(z["V"]), F.append(z["F"] + a), FU.append(z["FU"] + b), uv.append(z["uv"])
+        a, b = a + len(z["V"]), b + len(z["uv"])
+    return dict(V=np.vstack(V), F=np.vstack(F), FU=np.vstack(FU), uv=np.vstack(uv), caja=tuple(np.max([z["caja"] for z in L], 0)))
+
+
+def triangulo(c, abajo, frente, tam, r):
+    """Colgante: triángulo invertido hueco; c es el centro del lado de arriba."""
+    d, z, x = _marco(np.asarray(abajo, float), np.asarray(frente, float))
+    return aro([c - x * tam * .5, c + x * tam * .5, c + d * tam * .92], z, r, 4)
+
+
+def cadena(C, N, ancho, r, paso):
+    """Eslabones alternos (de cara y de canto) a lo largo de la curva C con normales N."""
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
+    n = max(int(round(s[-1] / paso)), 2)
+    out = []
+    en = lambda A, u: np.array([np.interp(u, s, A[:, k]) for k in range(3)])
+    for i in range(n):
+        u0, u1 = s[-1] * i / n, s[-1] * (i + 1) / n
+        p, d, nn = (en(C, u0) + en(C, u1)) / 2, en(C, u1) - en(C, u0), en(N, (u0 + u1) / 2)
+        d, z, x = _marco(d, nn)
+        if i % 2:
+            z, x = x, z
+        L, W = paso * .5 + r * 1.6, ancho / 2
+        out.append(aro([p - d * L, p - d * L * .45 + x * W, p + d * L * .45 + x * W, p + d * L, p + d * L * .45 - x * W, p - d * L * .45 - x * W], z, r, 3))
+    return juntar(out)
+
+
+METAL = dict(clave="metal", metal=1., rugosidad=.28)
+
+
 class Sitio:
     """Localiza puntos de la tela simulada por panel y coordenadas en studs."""
 
-    def __init__(self, pat, alta, x):
+    def __init__(self, pat, alta, x, e=None):
         from .gl import normales
         self.pat, self.alta, self.x, self.N = pat, alta, x, normales(x, alta.F)
+        from . import calibra
+        self.e, self.vis = e or {}, None
+        if self.e.get("alinear") or self.e.get("base") == "pantalon":
+            m = np.zeros(alta.n, bool)
+            for p, G in zip(pat.paneles, alta.rej):
+                if p.info["tipo"] in ("cadera", "pierna", "torso"):
+                    m[G.ravel()] = True
+            self.vis = np.zeros((alta.n, 6))
+            self.vis[m] = calibra.coordenadas(getattr(alta, "reposo", x)[m], self.N[m], self.e["base"], self.e.get("ajuste", "avatar") == "avatar", self.e["base"] == "pantalon")
 
     def __call__(self, panel, xc, yb, desde_arriba=False):
         i = next(k for k, p in enumerate(self.pat.paneles) if p.nombre == panel)
@@ -88,14 +182,17 @@ class Sitio:
         db = np.insert(np.cumsum(p.lv, 0), 0, 0, 0)
         j = np.abs((db[-1:] - db if desde_arriba else db)[:, G.shape[1] // 2] - yb).argmin()
         dl = np.r_[0, np.cumsum(p.lu[j])]
-        k = np.abs(dl - dl[-1] / 2 - xc).argmin()
+        c = dl - dl[-1] / 2
+        if self.vis is not None:                         # mismo cambio de coordenadas que en la textura
+            c = np.clip(self.vis[G[j], 3 if p.info["lado"] > 0 else 4], -1, 1) * dl[-1] / 2
+        k = np.abs(c - xc).argmin()
         v = G[j, k]
         return self.x[v], self.N[v]
 
 
 def crear(e, pat, alta, x):
     out = []
-    S = Sitio(pat, alta, x)
+    S = Sitio(pat, alta, x, e)
     nombres = [p.nombre for p in pat.paneles]
     if e.get("cierre") == "cremallera" and "delantero" in nombres:
         # baja hasta donde el pecho ya mira al frente: así el tirador cuelga apoyado y no en el aire
@@ -124,4 +221,22 @@ def crear(e, pat, alta, x):
             d = C[-1] - C[-2]
             d /= np.linalg.norm(d)
             out.append(dict(tubo([C[-1] - d * .01, C[-1] + d * .035, C[-1] + d * .075], [.021, .022, .019], 6), clave="metal", metal=1., rugosidad=.32, ancla=C[2]))
+    if e.get("broches") and "delantero" in nombres and e["base"] == "pantalon":
+        for x_, y_ in ((-.115, .42), (-.150, 1.30)):
+            P, n = S("delantero", x_, y_ * e["pretina"], True)
+            out.append(dict(domo(P + n * .012, n, .036), ancla=P, **METAL))
+    if e.get("cadena") and "delantero" in nombres:
+        g = e["cadena"] if isinstance(e["cadena"], dict) else {}
+        x0, x1, y0, y1, comba = (g.get(k, v) for k, v in dict(x0=.20, x1=.56, y0=e["pretina"], y1=.24, comba=.20).items())
+        t = np.linspace(0, 1, 40)
+        X = [S("delantero", x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + comba * 4 * u * (1 - u), True) for u in t]
+        C, N = np.array([p for p, _ in X]), np.array([n for _, n in X])
+        for _ in range(12):                                      # la tela va a saltos de vértice: se alisa la caída
+            C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4
+            N[1:-1] = (N[:-2] + 2 * N[1:-1] + N[2:]) / 4
+        N /= np.linalg.norm(N, axis=1, keepdims=True)
+        C = C + N * .034
+        out.append(dict(cadena(C, N, .050, .0085, .060), pegado=True, ancla=C[0], **METAL))
+        i = int(g.get("colgante", .72) * 39)
+        out.append(dict(triangulo(C[i] + [0, -.035, 0] + N[i] * .008, [0, -1, 0], N[i], .150, .0125), ancla=C[i], **METAL))
     return out

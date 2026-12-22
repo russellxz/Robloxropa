@@ -1,4 +1,6 @@
 """Maniquí oficial de Roblox: malla visible, jaulas, esqueleto R15 y campo de distancias."""
+import contextlib
+import copy
 import functools
 import os
 from pathlib import Path
@@ -158,7 +160,7 @@ class Cuerpo:
 
     def _campo(self):
         """Distancia al cuerpo (jaula interior ∪ malla visible) en una rejilla regular."""
-        f = CACHE / f"campo_{self.PASO}.npz"
+        f = CACHE / getattr(self, "cache", f"campo_{self.PASO}.npz")
         self.org = np.array([-2.2, -2.8, -1.2])
         self.dim = np.ceil(np.array([4.4, 5.8, 2.6]) / self.PASO).astype(int)
         if f.exists():
@@ -172,6 +174,56 @@ class Cuerpo:
         np.savez_compressed(f, d=self.sdf)
 
 
+    def abierto(self):
+        """El mismo cuerpo con las piernas separadas, que es como se cortan y se cosen los pantalones (ver postura_abierta)."""
+        from .pose import giros
+        B = copy.copy(self)
+        R, t = giros(APERTURA, self.huesos)
+        B.V = np.einsum("nij,nj->ni", R[self.parte], self.V) + t[self.parte]
+        s = np.clip((self.huesos["LeftUpperLeg"][1] + .10 - self.JV[:, 1]) / .30, 0, 1)
+        s = s * s * (3 - 2 * s)
+        izq = np.array(["Left" in p for p in PARTES])[self.parte_jaula].astype(float)
+        izq = np.where(np.abs(self.JV[:, 0]) < .012, .5, np.where(np.isin(self.parte_jaula, [0, 1]), self.JV[:, 0] > 0, izq))
+        brazo = np.array(["Arm" in p or "Hand" in p for p in PARTES])[self.parte_jaula]
+        s[brazo] = 0
+        g = lambda k: self.JV @ R[k].T + t[k]
+        l, r, c = PARTES.index("LeftUpperLeg"), PARTES.index("RightUpperLeg"), PARTES.index("LowerTorso")
+        B.JV = g(c) * (1 - s)[:, None] + (g(l) * izq[:, None] + g(r) * (1 - izq)[:, None]) * s[:, None]
+        B.cache = f"campo_abierto_{self.PASO}.npz"
+        B._campo()
+        return B
+
+
+APERTURA = dict(LeftUpperLeg=(0, 0, 13), RightUpperLeg=(0, 0, -13))
+_abierta = False
+
+
 @functools.lru_cache(1)
-def cuerpo():
+def cuerpo_base():
+    """El maniquí oficial en la postura de la plantilla."""
     return Cuerpo()
+
+
+@functools.lru_cache(1)
+def _cuerpo_abierto():
+    return cuerpo_base().abierto()
+
+
+def cuerpo():
+    return _cuerpo_abierto() if _abierta else cuerpo_base()
+
+
+def esta_abierta():
+    return _abierta
+
+
+@contextlib.contextmanager
+def postura_abierta(si=True):
+    """Mientras dura, el maniquí de trabajo tiene las piernas separadas.  En la plantilla los muslos casi se tocan: cosiendo ahí las perneras
+    nacen pegadas y se rompen al andar.  La malla terminada vuelve a la postura de la plantilla (solido.reposo), que es la de las jaulas."""
+    global _abierta
+    antes, _abierta = _abierta, bool(si)
+    try:
+        yield
+    finally:
+        _abierta = antes

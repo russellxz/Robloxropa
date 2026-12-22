@@ -77,7 +77,7 @@ def distancia(D, o, h, P):
 
 
 @nb.njit(parallel=True, fastmath=True, cache=True)
-def _cuerpo(p, x, off, roce, lado, w, D, o, h):
+def _cuerpo(p, x, off, roce, lado, w, D, o, h, medio=.010):
     for i in nb.prange(len(p)):
         if w[i] == 0:
             continue
@@ -96,8 +96,8 @@ def _cuerpo(p, x, off, roce, lado, w, D, o, h):
             p[i, 0] -= f * tx
             p[i, 1] -= f * ty
             p[i, 2] -= f * tz
-        if lado[i] != 0 and p[i, 0] * lado[i] < .010:
-            p[i, 0] = .010 * lado[i]
+        if lado[i] != 0 and p[i, 0] * lado[i] < medio:
+            p[i, 0] = medio * lado[i]
 
 
 @nb.njit(cache=True)
@@ -200,7 +200,7 @@ class Tela:
     """rigidez: 0 = seda muy suelta … 1 = tela gruesa que hace pliegues grandes."""
 
     def __init__(self, alta, x0, cuerpo, offset, fijo, lado, rigidez=.5, roce=.45, grosor=.03,
-                 semilla=1, comprension=1., presion=0., vueltas=2):
+                 semilla=1, comprension=1., presion=0., vueltas=2, medio=.010):
         self.vueltas = vueltas
         self.a, self.c = alta, cuerpo
         self.x = np.ascontiguousarray(x0, np.float64).copy()
@@ -214,7 +214,7 @@ class Tela:
         self.w = np.where(fijo >= 1, 0., 1.)
         self.fuerza = np.where(fijo < 1, fijo, 0.)
         self.ancla = self.x0.copy()
-        self.off, self.lado, self.grosor = offset.astype(float), lado, grosor
+        self.off, self.lado, self.grosor, self.medio = offset.astype(float), lado, grosor, medio
         self.roce = np.full(n, float(roce))
         self.presion = np.broadcast_to(np.asarray(presion, float), (n,)).copy()
         esc = float(np.median(alta.L))
@@ -249,7 +249,7 @@ class Tela:
                 _resolver(p, self.w, self.C, self.L, self.A, self.K, self.ini)
             if propia and s % 2 == 0:
                 _propia(p, self.w, V, m, self.grosor)
-            _cuerpo(p, self.x, self.off, self.roce, self.lado, self.w, B.sdf, B.org, B.PASO)
+            _cuerpo(p, self.x, self.off, self.roce, self.lado, self.w, B.sdf, B.org, B.PASO, self.medio)
             _velocidad(self.x, self.v, p, dt, 6.)
             if cada and aviso and s % cada == cada - 1:
                 aviso(self.x, (s + 1) / pasos)

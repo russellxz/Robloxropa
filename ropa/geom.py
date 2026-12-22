@@ -19,22 +19,30 @@ def cercano(P, V, F, gp, gf):
         r[t] = 0
         for k in range(3):
             r[t] = max(r[t], np.sqrt(((V[F[t, k]] - c[t]) ** 2).sum()))
-    cx, cy, cz = c[:, 0].copy(), c[:, 1].copy(), c[:, 2].copy()
+    # triángulos ordenados por altura: desde la del punto se busca hacia arriba y hacia abajo hasta que ya no puede haber otro más cerca
+    o = np.argsort(c[:, 1])
+    cx, cy, cz, ro = c[o, 0], c[o, 1], c[o, 2], r[o]
+    rm, nt = r.max(), len(F)
     for i in nb.prange(n):
-        # primero el triángulo de centro más próximo: da una cota buena y casi todos los demás se descartan sin calcularlos
         px, py, pz = P[i, 0], P[i, 1], P[i, 2]
-        b, cual[i], t0, m = 1e18, -1, -1, 1e18
-        for t in range(len(F)):
+        b, cual[i] = 1e18, -1
+        k1 = np.searchsorted(cy, py)
+        k0 = k1 - 1
+        while True:
+            d0 = py - cy[k0] if k0 >= 0 else 1e18
+            d1 = cy[k1] - py if k1 < nt else 1e18
+            if min(d0, d1) >= min(b + rm, 1e17):
+                break
+            if d0 <= d1:
+                j = k0
+                k0 -= 1
+            else:
+                j = k1
+                k1 += 1
+            t = o[j]
             if gp[i] >= 0 and gf[t] != gp[i]:
                 continue
-            d = (cx[t] - px) ** 2 + (cy[t] - py) ** 2 + (cz[t] - pz) ** 2
-            if d < m:
-                m, t0 = d, t
-        for j in range(-1, len(F)):
-            t = t0 if j < 0 else j
-            if t < 0 or (j == t0) or (gp[i] >= 0 and gf[t] != gp[i]):
-                continue
-            if (cx[t] - px) ** 2 + (cy[t] - py) ** 2 + (cz[t] - pz) ** 2 >= (b + r[t]) ** 2:
+            if (cx[j] - px) ** 2 + (cy[j] - py) ** 2 + (cz[j] - pz) ** 2 > (b + ro[j]) ** 2 * (1 + 1e-9):
                 continue
             x = punto_tri(P[i], V[F[t, 0]], V[F[t, 1]], V[F[t, 2]])
             d = np.sqrt((x[0] - px) ** 2 + (x[1] - py) ** 2 + (x[2] - pz) ** 2)

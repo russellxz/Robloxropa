@@ -3,7 +3,7 @@ import numba as nb
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 
-from . import telas
+from . import calibra, dibujos, telas
 from .gl import normales
 from .malla import suavizar
 
@@ -76,6 +76,9 @@ class Lienzo:
         self.h, self.sombra = np.zeros(n), np.ones(n)
         self.col, self.rug, self.met = np.ones((n, 3)), np.full(n, .9), np.zeros(n)
         self.s = semilla
+        self.t = self.db / np.maximum(self.db + self.dt, 1e-9)           # altura de 0 a 1
+        self.vf, self.vb, self.vt, self.nf, self.nb, self.vc = a[:, 16:22].astype(np.float64).T      # sitio en la vista del avatar (calibra.py)
+        self.cara = a[:, 14].astype(np.float64), a[:, 15].astype(np.float64)       # distancia al centro de delante y de detrás
 
     def mezcla(self, m, c):
         m = np.clip(m, 0, 1)[:, None]
@@ -85,12 +88,15 @@ class Lienzo:
         x, y = (self.y, self.x) if giro else (self.x, self.y)
         h, k, r = telas.TELAS[nombre](x + 50, y + 50, self.s)
         m = np.ones(len(x)) if m is None else np.clip(m, 0, 1)
+        self.trama = k
         self.h = self.h * (1 - m) + h * m * fuerza
         q = np.asarray(c) if np.ndim(c) == 2 else np.broadcast_to(c, (len(x), 3))
         k = np.clip(k, .15, 1.45)[:, None]
         q = q * k + np.maximum(k - 1, 0) * .25
         if nombre == "mezclilla":                     # la trama blanca asoma entre el índigo
             q = q + np.maximum(k - 1.02, 0) * (np.array([.86, .88, .90]) - q) * 1.5
+        if nombre == "vaquero":
+            q = q + np.maximum(k - .96, 0) * (np.asarray(c) * 1.5 + .16 - q) * 1.6
         self.mezcla(m, q)
         self.rug = self.rug * (1 - m) + r * m
 
@@ -134,6 +140,15 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
             P = [(-a / 2, h * .22), (0, 0), (a / 2, h * .22), (a / 2 + .015, h), (-a / 2 - .015, h)]
         else:
             P = None
+        if t == "monedero":                  # bolsillito de los vaqueros, dentro de la boca
+            px, py = (L.dl if s > 0 else L.dr) - b.get("x", .10), L.dt - b.get("bajada", .16)
+            d = np.maximum(np.abs(px - a / 2) - a / 2, np.abs(py - h / 2) - h / 2)
+            m = _s(.003, -.005, d) * (np.hypot((px + b.get("x", .10)) / b.get("boca_a", .36), (py + .06) / b.get("boca_h", .24)) < 1)
+            L.h += m * .008
+            L.surco(np.where(np.abs(py - h / 2) < h / 2 + .01, d, 9), .008, .008, m > 0)
+            for q in (.014, .030):
+                L.pespunte(np.where(m > .5, d + q, 9), px + py, hilo)
+            continue
         if t == "ribete":                    # bolsillo cortado en diagonal con vivo
             an = np.radians(b.get("angulo", 68))
             u, w = x * np.cos(an) + y * np.sin(an), -x * np.sin(an) + y * np.cos(an)
@@ -185,6 +200,8 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
 
 def _grafico(L, g, alto):
     """Dibujos propios, sin marcas: formas geométricas y paisajes abstractos."""
+    if g["tipo"] in dibujos.FIGURAS or g["tipo"] == "imagen":
+        return _dibujo(L, g)
     x, y = (L.xc - g.get("x", 0)) / g["tam"], (L.db - g.get("y", alto)) / g["tam"]
     C = [color(c) for c in g["colores"]]
     c = lambda i: C[i % len(C)]
@@ -223,12 +240,78 @@ def _grafico(L, g, alto):
             pon(np.maximum(np.abs(u) - w, np.abs(v) - h), c(i))
 
 
+def _dibujo(L, g):
+    """Figura o imagen colocada sobre la tela.  cara: frente, detras o panel (centro del panel); y en studs desde abajo o yt de 0 a 1."""
+    R = dibujos.figura(g)
+    alto_t = float(np.median(L.db + L.dt))
+    X = L.xc if g.get("cara", "panel") == "panel" else L.cara[g["cara"] == "detras"]
+    x = X - g.get("x", 0.)
+    y = (L.t - g["yt"]) * alto_t if "yt" in g else L.db - g.get("y", alto_t * .5)
+    if g.get("vista"):                                   # x, y, ancho y alto en fracciones del alto de la prenda, tal como se ve puesta
+        x, y = (L.vb if g.get("cara") == "detras" else L.vf) - g.get("x", 0.), L.vt - g["y"]
+    an = np.radians(g.get("angulo", 0.))
+    x, y = x * np.cos(an) + y * np.sin(an), -x * np.sin(an) + y * np.cos(an)
+    a = g["ancho"]
+    h = g["altot"] * alto_t if "altot" in g else g.get("alto") or a * R.shape[0] / R.shape[1]
+    u, v = x / a + .5, y / h + (0. if g.get("apoyo") == "base" else .5)
+    q = dibujos.poner(R, 1 - u if g.get("espejo") else u, v)
+    m = q[:, 3] * g.get("opacidad", 1.)
+    if g.get("vista"):                                   # rodea el costado un poco, sin salir por la otra cara
+        m = m * _s(-.97, -.85, L.vc * (-1 if g.get("cara") == "detras" else 1))
+    if g.get("gastado"):
+        m = m * (1 - g["gastado"] * _s(.30, .10, telas.ruido(L.x * 38 + 9, L.y * 38 + 9, 77, 3)))
+    c = np.broadcast_to(color(g["color"]), (len(m), 3)) if g.get("color") else q[:, :3]
+    if g.get("bordado"):                                 # hilo en relieve con puntadas en diagonal
+        z = .5 + .5 * np.sin((L.x * .8 + L.y) * 2 * np.pi / .017)
+        c = c * (.86 + .16 * z)[:, None]
+        L.h += m * (.011 + .003 * z) * g["bordado"]
+        L.sombra *= 1 - .30 * m * (1 - m) * 4
+        L.rug = L.rug * (1 - m) + .55 * m
+    else:                                                # tinta: deja ver la trama
+        c = c * np.clip(.80 + .22 * (L.trama if hasattr(L, "trama") else 1.), .6, 1.2)[:, None]
+    L.mezcla(m, c)
+
+
+def _atardecer(L, est, base):
+    """Cielo en degradado hasta el horizonte y agua con reflejos, siguiendo la altura de la pernera."""
+    v_ = est.get("vista")
+    t = (L.vt if v_ else L.t) + (.004 if v_ else .012) * (telas.ruido(L.x * 3, L.y * 1.2, 5, 2) - .5)
+    P = est.get("tramos") or [[0, "#241c38"], [.16, "#2d2048"], [.30, "#4a2168"], [.335, "#3b1d58"], [.345, "#c21f8f"], [.40, "#d92a98"], [.47, "#a02c9c"], [.58, "#6d2f96"],
+                              [.74, "#47306f"], [.90, "#2e2747"]]
+    k = np.array([p[0] for p in P])
+    C = np.array([color(p[1]) for p in P])
+    q = np.stack([np.interp(t, k, C[:, i]) for i in range(3)], 1)
+    q = np.where((t > k[-1])[:, None], base, q)
+    ho = est.get("horizonte", .34)
+    for x0, w, cara in est.get("reflejos", [[0., .26, 0]]):
+        d = (ho - t) / ho                                # 0 en el horizonte, 1 en el bajo
+        X = (L.vb if cara else L.vf) if v_ else L.cara[cara]
+        if v_:                                           # rayas finas y horizontales que se deshilachan hacia los lados
+            y_ = t * est.get("rayas", 110) + .35 * telas.ruido(X * 14, t * 6, 3, 2)
+            i, m = np.floor(y_), 0
+            for k in (0, 1):                             # dos destellos por raya, con forma de lente
+                h, c = telas.ruido(i * 7.31 + 40 + x0 * 90, i * 0 + 3 + 11 * k, 23, 1), telas.ruido(i * 3.77 + x0 * 50, i * 0 + 7 + 5 * k, 31, 1) - .5
+                an = w * (.35 + .65 * np.abs(np.cos(np.pi * np.clip(d, 0, 1) * 1.15)) ** 1.2) * np.clip(2.4 * h - .35, .12, 1.3)
+                u = np.abs(X - x0 - c * w * .9) / an
+                m = np.maximum(m, _s(.12, -.12, np.abs(y_ - i - .5) * 2.1 - np.maximum(1 - u ** 1.6, 0)) * (u < 1))
+            m = m * _s(0, .04, d) * _s(.90, .70, d) * _s(-.6, .2, L.vc * (-1 if cara else 1))
+            q = q * (1 - m[:, None]) + (color(est.get("brillo", "#e44bb4")) * (1 - d[:, None] * .35)) * m[:, None]
+            continue
+        r = telas.ruido(L.cara[cara] * 5 + 40, d * 34, 23, 2)
+        an = w * (.55 + .75 * np.sin(np.pi * np.clip(d, 0, 1)) ** .7)
+        m = _s(.46, .56, r) * _s(an, an * .35, np.abs(L.cara[cara] - x0) * (.8 + .5 * telas.ruido(d * 30, d * 0, 8, 1))) * _s(0, .03, d) * _s(.86, .70, d)
+        q = q * (1 - m[:, None]) + color(est.get("brillo", "#e44bb4")) * m[:, None]
+    return q
+
+
 def _estampado(L, est, base):
     """Color de cada texel según el estampado."""
     n = len(L.x)
     q = np.broadcast_to(base, (n, 3)).copy()
     if not est or est.get("tipo", "liso") == "liso":
         return q
+    if est["tipo"] == "atardecer":
+        return _atardecer(L, est, base)
     C = [color(c) for c in est.get("colores", ["#ffffff"])]
     e = est.get("escala", .25)
     mz = lambda q, m, c: q * (1 - m[:, None]) + c * m[:, None]
@@ -307,8 +390,15 @@ def hornear(S, cam, tam=1024):
     np.add.at(apr, alta.E.ravel(), np.repeat(np.clip(l, 0, .3), 2))
     apr = suavizar(np.clip(apr, 0, .4)[:, None], alta.E, .5, 6)[:, 0]
 
+    tipos = np.full(alta.n, "", object)
+    for p, G in zip(pat.paneles, alta.rej):
+        tipos[G.ravel()] = p.info["tipo"]
+    m = np.isin(tipos, ["cadera", "pierna", "torso", "falda"])
+    vis = np.zeros((alta.n, 6))
+    xr = getattr(alta, "reposo", x)                         # en la postura de la plantilla
+    vis[m] = calibra.coordenadas(xr[m], Nh[m], e["base"], e.get("ajuste", "avatar") == "avatar", e["base"] == "pantalon")
     ps = np.full((R, R), -1, np.int16)
-    buf = np.zeros((R, R, 14), np.float32)
+    buf = np.zeros((R, R, 22), np.float32)
     s = np.arange(k) / k
     for q, (p, G, X2, uvn) in enumerate(zip(pat.paneles, alta.rej, S.planos, S.uvn)):
         def sube(A):
@@ -327,10 +417,11 @@ def hornear(S, cam, tam=1024):
         if p.info["tipo"] == "pierna":                       # la trama sigue sin saltos desde la cadera
             cx = cx + _seguir(pat, S.planos, p, X2, k)
         at = np.concatenate([cx, ii[..., None], jj[..., None], dl[..., None], (dl[:, -1:] - dl)[..., None], db[..., None], (db[-1:] - db)[..., None],
-                             n, ao[G][..., None], cur[G][..., None] * (-1 if S.volteado[q] else 1), apr[G][..., None]], -1)
+                             n, ao[G][..., None], cur[G][..., None] * (-1 if S.volteado[q] else 1), apr[G][..., None],
+                             *[(dl - dl[:, [int(round(c_ * k))]])[..., None] for c_ in p.info.get("centros", (p.nu / 2,) * 2)], vis[G]], -1)
         I = np.arange(G.size).reshape(G.shape)
         T = np.vstack([np.stack([I[:-1, :-1], I[:-1, 1:], I[1:, 1:]], -1).reshape(-1, 3), np.stack([I[:-1, :-1], I[1:, 1:], I[1:, :-1]], -1).reshape(-1, 3)])
-        _raster(uu.reshape(-1, 2), T, at.reshape(-1, 14).astype(np.float32), R, ps, np.full(len(T), q, np.int16), buf)
+        _raster(uu.reshape(-1, 2), T, at.reshape(-1, 22).astype(np.float32), R, ps, np.full(len(T), q, np.int16), buf)
 
     # base tangente de la malla exportada
     V, F, N, uv, tg = S.esquinas()
@@ -347,6 +438,10 @@ def hornear(S, cam, tam=1024):
         if not m.any():
             continue
         L = Lienzo(buf[m], e.get("semilla", 1) * 13 + q)
+        if p.info["tipo"] == "cadera" or (p.info["tipo"] == "torso" and e.get("alinear")):      # bolsillos, bragueta y pretina, donde se ven en el avatar
+            W2 = (L.dl + L.dr) / 2
+            L.xc = np.clip(L.nf if p.info["lado"] > 0 else L.nb, -1, 1) * W2
+            L.dl, L.dr = W2 + L.xc, W2 - L.xc
         _pintar(L, p, e, pon, buf[m][:, 13])
         H[m], col[m], rug[m], met[m], som[m] = L.h, L.col, L.rug, L.met, L.sombra
     # forro y extras
@@ -447,7 +542,7 @@ def _pintar(L, p, e, pon, apr):
                 L.surco(ref - z)
                 L.pespunte(ref - z - .020, L.xc, hilo)
     for g in e.get("graficos", []):
-        if t in g.get("donde", ["torso"]) and (g.get("lado", 1) == p.info.get("lado", 1)):
+        if t in g.get("donde", ["torso"]) and g.get("lado", 1) in (0, p.info.get("lado", 1)):
             _grafico(L, g, float(L.db.max()) * .62)
     for b in e.get("bolsillos", []):
         if t in b.get("donde", ["torso"]) and b.get("lado", 1) == p.info.get("lado", 1):
@@ -482,7 +577,7 @@ def _pintar(L, p, e, pon, apr):
             L.pespunte((L.v - nv) * .06 - .018, L.x, hilo)
             L.pespunte(L.dt - .016, L.x, hilo)
             if t == "cadera":
-                for z in (-.42, -.20, .20, .42):       # trabillas
+                for z in e.get("trabillas") or (-.42, -.20, .20, .42):
                     d = np.maximum(np.abs(L.xc - z) - .022, nv - .15 - L.v)
                     k = _s(.003, -.004, d)
                     L.h += k * .014
@@ -496,7 +591,7 @@ def _pintar(L, p, e, pon, apr):
                 r = np.where(L.db < .20, np.hypot(np.maximum(L.xc - .0, 0), (L.db - .20)) - .095, L.xc - .095)
                 m = (L.v < nv) & (L.xc > .01) & (L.db > .1)
                 L.pespunte(np.where(m, r, 9), L.db + L.xc, hilo)
-                bo = np.hypot(L.xc - .01, (L.v - nv - 1) * .05) - .030
+                bo = np.hypot(L.xc - .01, (L.v - nv - 1) * .05) - (-1 if e.get("solapa_pretina") else .030)
                 L.h += _s(.004, -.004, bo) * .016
                 L.mezcla(_s(.003, -.003, bo), pon["metal"])
                 L.met, L.rug = np.where(bo < 0, 1, L.met), np.where(bo < 0, .34, L.rug)
@@ -506,6 +601,19 @@ def _pintar(L, p, e, pon, apr):
             for z in (.018, .040):
                 L.pespunte(ca + z, L.x, hilo)
 
+    if t == "cadera" and p.info["lado"] > 0 and e.get("solapa_pretina"):      # la pretina cruza en pico y se abrocha a un lado
+        rp = e["pretina"]
+        y = L.dt / rp                                    # 0 arriba, 1 en la costura de la pretina
+        X = L.xc
+        pico = [(-.150, 1.62), (-.235, 1.88), (-.17, .10), (.30, .02), (.62, .00), (.62, .92), (.36, .98)]
+        P = [(a, -b * rp) for a, b in pico]
+        d = _poli(X, -L.dt, P)
+        L.sombra *= 1 - .55 * np.exp(-np.maximum(d, 0) / .020) * (d > 0) * _s(.45, .20, X)
+        k = _s(.003, -.004, d)
+        L.tela(tela, base * 1.06, k)
+        L.h += k * .018
+        for z in (.014, .028):
+            L.pespunte(np.where((d < 0) & (X < .52), d + z, 9), X + L.dt, hilo)
     # costuras laterales, sisas y hombros
     if t in ("torso", "cadera", "falda", "pierna", "manga"):
         for d in (L.dl, L.dr):

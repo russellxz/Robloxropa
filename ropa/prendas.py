@@ -1,7 +1,7 @@
 """Diseño de patrones: de una descripción (tipo, medidas, cuello, cierre...) a paneles cosidos."""
 import numpy as np
 
-from .cuerpo import cuerpo
+from .cuerpo import APERTURA, cuerpo, cuerpo_base, esta_abierta
 from .malla import Patron
 
 # medidas del maniquí por altura: y, semiancho, frente, espalda
@@ -36,6 +36,32 @@ def _anillo(y, a, z, n=4.2):
     c = np.sign(c) * (1 - (1 - np.abs(c)) ** 2.2)
     f = np.maximum(1 - np.abs(c) ** n, 0) ** (1 / n)
     return np.stack([a * c, np.full_like(c, y), ZC + z * f], 1)
+
+
+def _fuelle(t, an, e, sem=0.):
+    """Tela amontonada: bolsas redondas con un pliegue hondo entre ellas, en diagonal alrededor del tubo.
+    t: 0..1 a lo largo; an: ángulo alrededor.  Devuelve cuánto se aleja y cuánto cuelga."""
+    n, A = e.get("fuelles", 0), e.get("fuelle_alto", 0.)
+    if not n or not A:
+        return 0 * an, 0 * an
+    f = n * t + e.get("fuelle_giro", .35) * np.sin(an + sem) + .16 * np.sin(2 * an + 2.3 * sem + 1.1) + .13 * np.sin(3 * an - sem)
+    q = f - np.floor(f)
+    b = np.sqrt(np.maximum(4 * q * (1 - q), 0))
+    va = .82 + .30 * np.sin(np.floor(f) * 2.4 + sem) * np.sin(an - sem)
+    env = _suave(t / .16) * _suave((1 - t) / .07)
+    return A * va * env * (b - .45), A * .55 * env * b * (.5 - q)
+
+
+def _bolsas(t, an, e, sem):
+    """Pantalón ancho amontonado: bolsas grandes que cuelgan sobre un pliegue hondo, inclinadas y distintas a cada lado.
+    t: 0 en la entrepierna, 1 en el bajo; an: 0 hacia fuera, ±90° delante y detrás.  Devuelve la altura del pliegue, -.35…1."""
+    n = e["fuelles"]
+    f = n * np.clip(t, 0, 1) ** 1.12 + e.get("fuelle_giro", .5) * (1 - np.cos(an)) * .55 \
+        + .22 * np.sin(an * 1. + sem) + .13 * np.sin(2 * an + 1.7 * sem) + .08 * np.sin(3 * an - 2.3 * sem)
+    i, q = np.floor(f), f - np.floor(f)
+    b = np.sin(np.pi * q ** 1.45) ** .85                 # sale poco a poco y se mete de golpe por abajo
+    va = .80 + .30 * np.sin(i * 2.4 + sem) * np.cos(an - i * 1.9 - sem)
+    return (b * 1.35 - .35) * va * _suave(t / .10) * _suave((1 - t) / .05)
 
 
 # ------------------------------------------------------------------ partes de arriba
@@ -215,10 +241,12 @@ def _manga(pat, e, B, nom, lado, sisa, na):
         puno = rp > 0 and j >= nf - 1
         if puno:
             r = .255 + e["ajuste_puno"]
+        fu, cae = _fuelle(k / max(fr[nf - 2] / largo, .1) if rp > 0 else k, angs, e, 1.3)
+        r = r + (0 if puno else fu)
         # el brazo es una caja redondeada: superelipse
         co, si = np.cos(angs), np.sin(angs)
         m = (np.abs(co) ** 3 + np.abs(si) ** 3) ** (-1 / 3)
-        T = c + r * m[:, None] * (co[:, None] * f + si[:, None] * u)
+        T = c + (r * m)[:, None] * (co[:, None] * f + si[:, None] * u) - (0 if puno else 1) * cae[:, None] * d
         w = _suave(t / largo / .42)
         ini = A + (c - A.mean(0))
         P = ini * (1 - w) + T * w
@@ -232,7 +260,8 @@ def _manga(pat, e, B, nom, lado, sisa, na):
         ev[-2:], eu[-3:] = 1., .97
     H = G if lado < 0 else G[:, ::-1]
     # de puño a hombro para que la v del panel suba como en el torso
-    pat.panel(nom, H[::-1, ::-1], eu[::-1, None], ev[::-1, None], tipo="manga", lado=lado, puno=2 if rp > 0 else 0)
+    pat.panel(nom, H[::-1, ::-1], eu[::-1, None], ev[::-1, None], tipo="manga", lado=lado, puno=2 if rp > 0 else 0,
+              centros=[q if lado > 0 else nc - q for q in (.74 * na, 1.26 * na)])
 
 
 def _cuello(pat, e, D, S, D2, ns, nn, nf):
@@ -310,7 +339,10 @@ def pantalon(e):
             a, f, b = seccion(y)
             k = e["ajuste_cintura"] if j >= nh - 1 else h * min(1, (ys[nh - 1] - y) / .25 + .35)
             k = max(k, e["ajuste_cintura"])
-            P = _en(_anillo(y, a + k, (f + k - ZC) if s > 0 else -(b + k + ZC)), np.linspace(0, 1, nx + 1))
+            kx = k
+            if e.get("vuelo_lateral"):                    # el vuelo sale por los costados; delante y detrás va ceñido
+                kx = k + e["vuelo_lateral"] * np.clip((yw - rb - y) / (yw - rb - yc), 0, 1) ** .55 if j < nh - 1 else k
+            P = _en(_anillo(y, a + kx, (f + k - ZC) if s > 0 else -(b + k + ZC)), np.linspace(0, 1, nx + 1))
             for i in range(nx + 1):
                 if s < 0 and i in (0, nx):
                     G[j, i] = ids[1][j, i]
@@ -342,11 +374,13 @@ def pantalon(e):
             y = yl[j]
             t = (yc - y) / (yc - yf)
             puno = rp > 0 and j >= nl - 1
-            k = h * (1 - t) + e["holgura_bajo"] * t + e["globo"] * np.sin(np.pi * t)
+            k = h + (e["holgura_bajo"] - h) * t ** e.get("curva_bajo", 1.) + e["globo"] * np.sin(np.pi * t)
             if puno:
                 k = e["ajuste_puno"]
-            xi, xo = .016, .695 + k
-            zf, zb = .36 + k, .345 + k
+            # el muslo de la plantilla llega justo al centro: la tela lo rebasa un poco para cubrirlo también al separar las piernas
+            xi, xo = .016 - np.minimum(np.clip(cuerpo_base().huesos["LeftUpperLeg"][1] - y, 0, 9) * np.sin(np.radians(APERTURA["LeftUpperLeg"][2])) * .85, .20) * _suave(t / .12), .695 + k
+            kz = k * e.get("fondo", 1.)
+            zf, zb = .36 + kz, .345 + kz
             cx, hw = (xi + xo) / 2, (xo - xi) / 2
             th = np.linspace(0, 2 * np.pi, 361)
             c, sn = np.cos(th), np.sin(th)
@@ -359,6 +393,35 @@ def pantalon(e):
             qi = q[iin]
             qs = np.r_[np.linspace(0, qi - dq, m + 1), np.linspace(qi - dq, qi + dq, nc + 1)[1:-1], np.linspace(qi + dq, 1, m + 1)][:-1]
             T = _en(L, qs)
+            if e.get("vuelo_lateral") and not puno:
+                # sección pegada al cuerpo por dentro; el vuelo y las bolsas crecen hacia fuera
+                xo, zf, zb = .695, .375, .36
+                cx, hw = (xi + xo) / 2, (xo - xi) / 2
+                an = np.linspace(-np.pi, np.pi, 721)      # 0 fuera, + delante
+                mm = (np.abs(np.cos(an)) ** 4 + np.abs(np.sin(an)) ** 4) ** -.25
+                bx, bz = cx + hw * np.cos(an) * mm, np.where(an > 0, zf, zb) * np.sin(an) * mm
+                r = np.hypot(bx - cx, bz)
+                a2 = np.arctan2(bz, bx - cx)
+                w = np.clip((np.cos(a2) + e.get("vuelo_frente", .62)) / (1 + e.get("vuelo_frente", .62)), 0, 1) ** 1.15
+                k = e["vuelo_lateral"] + (e["holgura_bajo"] - e["vuelo_lateral"]) * t ** e.get("curva_bajo", 1.)
+                k = k * (1 - e.get("cierra_bajo", 0.) * _suave((t - .90) / .10))
+                bo = _bolsas(t, a2, e, .6 if lado < 0 else 2.1)
+                o = .022 + w * (k + e["fuelle_alto"] * bo) + .035 * bo * np.clip(1 - w * 3, 0, 1) * (np.cos(a2) < 0) * 0
+                R = (r + np.maximum(o, .018)) / np.maximum(r, 1e-9)
+                X, Z = cx + (bx - cx) * R, bz * R
+                L = np.stack([lado * np.maximum(X, xi - .01), np.full_like(X, y), Z], 1)
+                # mismo recorrido que el resto: costado → delante → entrepierna → detrás → costado
+                L = np.vstack([L[360:], L[1:361]])
+                q = _arco(L)
+                qi = q[360]
+                qs = np.r_[np.linspace(0, qi - dq, m + 1), np.linspace(qi - dq, qi + dq, nc + 1)[1:-1], np.linspace(qi + dq, 1, m + 1)][:-1]
+                T = _en(L, qs)
+            elif not puno:                              # bolsas de tela, menos por dentro, donde las piernas se tocan
+                cen = np.array([lado * cx, y, 0])
+                v = (T - cen) * [1, 0, 1]
+                fu, cae = _fuelle(t if rp == 0 else (yc - y) / (yc - yl[nl - 2]), np.arctan2(v[:, 2], v[:, 0] * lado), e, .7)
+                fu = fu * np.clip(.35 + T[:, 0] * lado / .5, .35, 1)
+                T = T + v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9) * fu[:, None] - np.array([0, 1, 0]) * cae[:, None]
             w = _suave(t / .22)
             ini = A + [0, y - yc, 0]
             P = ini * (1 - w) + T * w
@@ -371,8 +434,14 @@ def pantalon(e):
         if rp > 0:
             evl[-2:], eul[-3:] = 1., .97
         H = G[::-1] if lado < 0 else G[::-1, ::-1]
-        pat.panel(nom, H, eul[::-1, None], evl[::-1, None], tipo="pierna", lado=lado, puno=2 if rp > 0 else 0)
+        pat.panel(nom, H, eul[::-1, None], evl[::-1, None], tipo="pierna", lado=lado, puno=2 if rp > 0 else 0,
+                  centros=(m / 2, nr - m / 2) if lado < 0 else (nr - m / 2, m / 2))
     pat.info = dict(nh=nh, m=m, nc=nc)
+    if esta_abierta():
+        from .solido import _pesos, abrir
+        pat.cerrar()
+        pat.P = abrir(pat.P, _pesos(pat.P, "pantalon", None, pat.lado))
+        return pat
     return pat.cerrar()
 
 

@@ -76,6 +76,16 @@ def mezclilla(x, y, s):
     return d * .0020 + ur * .0014, .80 + .20 * d + .42 * (ur - .5) + .20 * (tr - .5) + .30 * (m - .5), .86 - .05 * d
 
 
+def vaquero(x, y, s):
+    """Mezclilla gruesa y oscura, con motas claras en diagonal en vez de vetas."""
+    d = _ondas((x + y * 1.5) / .0150)
+    a, b = x * .83 + y * .55, y * .83 - x * .55
+    mo = ruido(a * 62, b * 150, s, 2)
+    fi = ruido(x * 120, y * 120, s + 3, 2)
+    m = ruido(x * 2.6, y * 2.6, s + 8, 3)
+    return d * .0024 + mo * .0016 + fi * .0010, .84 + .14 * d + .40 * np.maximum(mo - .52, -.12) + .18 * (fi - .5) + .16 * (m - .5), .88 - .05 * d
+
+
 def punto(x, y, s):
     p, q = .066, .050
     f = x / p
@@ -147,5 +157,5 @@ def saten(x, y, s):
     return n * .0025 + f * .0004, .98 + .05 * (f - .5), .47 + .08 * (n - .5)
 
 
-TELAS = dict(felpa=felpa, canale=canale, mezclilla=mezclilla, punto=punto, trenzas=trenzas, nailon=nailon, cuero=cuero,
+TELAS = dict(felpa=felpa, canale=canale, mezclilla=mezclilla, vaquero=vaquero, punto=punto, trenzas=trenzas, nailon=nailon, cuero=cuero,
              popelina=popelina, pana=pana, lana=lana, saten=saten)

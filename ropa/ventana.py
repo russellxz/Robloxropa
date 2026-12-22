@@ -16,6 +16,7 @@ from .avatar import avatar
 from .cuerpo import RAIZ, cuerpo
 from .enlace import PUERTO, recibir
 from .gl import Dibujante
+from .pose import ANIMACIONES, de_animacion
 
 ESTADO = RAIZ / ".estado"
 VS = "#version 330\nuniform vec4 r;in vec2 p;out vec2 q;void main(){q=p;gl_Position=vec4(r.xy+p*r.zw,0,1);}"
@@ -51,6 +52,84 @@ class Rotulo:
         self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
         self.va.render(moderngl.TRIANGLE_STRIP)
         self.ctx.disable(moderngl.BLEND)
+
+
+class Botones:
+    """Fila de botones de animación en la parte de abajo."""
+
+    def __init__(self, ctx):
+        self.ctx, self.pr, self.clave, self.t, self.cajas = ctx, ctx.program(VS, FS), None, None, []
+        self.va = ctx.vertex_array(self.pr, [(ctx.buffer(np.array([0, 0, 1, 0, 0, 1, 1, 1], "f4").tobytes()), "2f", "p")])
+
+    def _pintar(self, activa, encima, w, esc):
+        try:
+            f = ImageFont.truetype("seguisb.ttf", int(14 * esc))
+        except OSError:
+            f = ImageFont.load_default()
+        al, pa, se = int(34 * esc), int(14 * esc), int(8 * esc)
+        filas, x = [[]], 0
+        for k, (r, _) in ANIMACIONES.items():           # si no caben en una fila, pasan a la siguiente
+            a = int(f.getlength(r)) + 2 * pa
+            if x + a > w - 2 * pa and filas[-1]:
+                filas.append([])
+                x = 0
+            filas[-1].append((k, r, x, a))
+            x += a + se
+        im = Image.new("RGBA", (w, len(filas) * (al + se) + se), (0, 0, 0, 0))
+        d, self.cajas = ImageDraw.Draw(im), []
+        for i, fila in enumerate(filas):
+            x0, y = (w - fila[-1][2] - fila[-1][3]) // 2, se + i * (al + se)
+            for k, r, x, a in fila:
+                si = k == activa
+                d.rounded_rectangle((x0 + x, y, x0 + x + a, y + al), al // 2, fill=(44, 46, 56, 245) if si else (255, 255, 255, 235 if k == encima else 190),
+                                    outline=(44, 46, 56, 90), width=max(1, int(esc)))
+                d.text((x0 + x + a / 2, y + al / 2), r, font=f, fill=(255, 255, 255, 255) if si else (48, 50, 60, 255), anchor="mm")
+                self.cajas.append((k, x0 + x, y, x0 + x + a, y + al))
+        if self.t:
+            self.t.release()
+        self.t, self.alto = self.ctx.texture(im.size, 4, im.tobytes()), im.size[1]
+
+    def en(self, x, y, h):
+        """Botón que hay en el punto (x, y) de la ventana, en píxeles."""
+        y -= h - getattr(self, "alto", 0)
+        return next((k for k, a, b, c, d in self.cajas if a <= x <= c and b <= y <= d), None)
+
+    def dibujar(self, activa, encima, w, h, esc):
+        if (activa, encima, w, esc) != self.clave:
+            self.clave = activa, encima, w, esc
+            self._pintar(activa, encima, w, esc)
+        self.t.use(9)
+        self.pr["t"], self.pr["r"] = 9, (-1, -1, 2, self.alto / h * 2)
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        self.va.render(moderngl.TRIANGLE_STRIP)
+        self.ctx.disable(moderngl.BLEND)
+
+
+class Figura:
+    """Lo que se ve (cuerpo y prendas) con sus huesos, para doblarlo en cada cuadro."""
+
+    def __init__(self, D, C, huesos):
+        self.D, self.C, self.J, self.m = D, C, huesos, {}
+
+    def poner(self, k, V, F, W=None, N=None, tan=None, **kw):
+        from .gl import normales
+        N = normales(V, F) if N is None else N
+        self.D.malla(k, V, F, N, kw.pop("uv", None), tan, **kw)
+        self.m[k] = [np.asarray(v, np.float32) if v is not None else None for v in (V, N, None if tan is None else tan[:, :3], W)]
+
+    def quitar(self, k):
+        self.D.quitar(k)
+        self.m.pop(k, None)
+
+    def doblar(self, R, t):
+        for k, (V, N, T, W) in self.m.items():
+            if W is None or len(W) != len(V):
+                continue
+            M = (W @ R.reshape(len(R), 9).astype(np.float32)).reshape(-1, 3, 3)
+            g = lambda X: np.einsum("nij,nj->ni", M, X)
+            self.D.mover(k, g(V) + W @ t.astype(np.float32), g(N), None if T is None else g(T))
 
 
 def escuchar(srv, cola):
@@ -95,11 +174,15 @@ def main():
     glfw.make_context_current(win)
     glfw.swap_interval(1)
     ctx = moderngl.create_context()
-    D, rot, cola = Dibujante(ctx), Rotulo(ctx), queue.Queue()
+    D, rot, bot, cola = Dibujante(ctx), Rotulo(ctx), Botones(ctx), queue.Queue()
     A = avatar()
     B = A or cuerpo()
-    D.malla("cuerpo", B.V, B.F, color=A.piel if A else (.75, .62, .52, 1))
-    st = dict(giro=25., alto=8., dist=11.5, foco=np.array([0, .1, 0.]), meta=None, toca=0., sucio=True, raton=None, nombre="Robloxropa", texto="Esperando la próxima prenda")
+    from .cuerpo import PARTES
+    fig = Figura(D, B, B.huesos)
+    WC = np.eye(len(PARTES), dtype=np.float32)[B.parte]
+    fig.poner("cuerpo", B.V, B.F, WC, color=A.piel if A else (.75, .62, .52, 1))
+    st = dict(giro=25., alto=8., dist=11.5, foco=np.array([0, .1, 0.]), meta=None, toca=0., sucio=True, raton=None, nombre="Robloxropa", texto="Esperando la próxima prenda",
+              anima="quieto", t0=0., encima=None, abajo=None)
 
     def aplicar(c, m):
         q = c["que"]
@@ -109,24 +192,46 @@ def main():
             glfw.show_window(win)
             glfw.request_window_attention(win)
             return
+        if q == "anima":
+            if c.get("anima") in ANIMACIONES:
+                st["anima"], st["t0"], st["sucio"] = c["anima"], time.time(), True
+            return
         st["nombre"], st["texto"] = c.get("nombre", st["nombre"]), c.get("texto", st["texto"])
         if "CV" in m:
-            D.malla("cuerpo", m["CV"], m["CF"], color=tuple(float(v) for v in m["piel"]))
+            fig.poner("cuerpo", m["CV"], m["CF"], WC if len(WC) == len(m["CV"]) else None, color=tuple(float(v) for v in m["piel"]))
         if q == "tela" and "F" in m or q == "prenda":
             if q == "tela":
-                D.malla("p", m["V"], m["F"], color=(*c.get("color", (.6, .63, .7)), 1))
+                fig.poner("p", m["V"], m["F"], m.get("W"), color=(*c.get("color", (.6, .63, .7)), 1))
+                n = 1
             else:
-                con = "alb" in m
-                for k in ("alb", "nor", "rgh", "mtl"):
-                    if k in m:
-                        D.textura(k, m[k])
-                D.malla("p", m["V"], m["F"], m["N"], m["uv"], m["tan"], color=(*c.get("color", (.6, .63, .7)), 1), texturas=con)
-            a, b = m["V"].min(0), m["V"].max(0)
-            st["meta"] = (np.array([0, (a[1] + b[1]) / 2, 0]), float(np.clip(np.linalg.norm(b - a) * 2.35, 4.2, 14)))
+                n = c.get("capas", 1)
+                for i in range(n):                      # un conjunto trae varias prendas, cada una con su número delante
+                    s = f"{i}_" if n > 1 else ""
+                    con = s + "alb" in m
+                    for k in ("alb", "nor", "rgh", "mtl"):
+                        if s + k in m:
+                            D.textura(f"{i}{k}", m[s + k])
+                    fig.poner("p" + (str(i) if i else ""), m[s + "V"], m[s + "F"], m.get(s + "W"), m[s + "N"], m[s + "tan"], uv=m[s + "uv"],
+                              color=(*c.get("color", (.6, .63, .7)), 1), texturas=con, tx=str(i))
+            for k in [k for k in fig.m if k[0] == "p" and k[1:] and int(k[1:]) >= n]:
+                fig.quitar(k)
+            X = np.vstack([v[0] for k, v in fig.m.items() if k[0] == "p"])
+            a, b = X.min(0), X.max(0)
+            st["meta"] = (np.array([0, (a[1] + b[1]) / 2, 0]), float(np.clip(np.linalg.norm(b - a) * 2.35, 4.2, 26)))
         st["sucio"] = True
 
+    def b_en(w, x, y):
+        fw, fh = glfw.get_framebuffer_size(w)
+        ww, wh = glfw.get_window_size(w)
+        return bot.en(x * fw / max(ww, 1), y * fh / max(wh, 1), fh)
+
     def boton(w, b, a, mods):
-        st["raton"] = glfw.get_cursor_pos(w) if a == glfw.PRESS else None
+        x, y = glfw.get_cursor_pos(w)
+        k = b_en(w, x, y)
+        if a == glfw.PRESS and k:
+            st["anima"], st["t0"], st["sucio"] = k, time.time(), True
+            return
+        st["raton"] = (x, y) if a == glfw.PRESS else None
         st["toca"] = time.time()
 
     def mover(w, x, y):
@@ -134,9 +239,12 @@ def main():
             st["giro"] -= (x - st["raton"][0]) * .4
             st["alto"] = float(np.clip(st["alto"] + (y - st["raton"][1]) * .3, -80, 85))
             st["raton"], st["toca"], st["sucio"] = (x, y), time.time(), True
+        k = b_en(w, x, y)
+        if k != st["encima"]:
+            st["encima"], st["sucio"] = k, True
 
     def rueda(w, dx, dy):
-        st["dist"] = float(np.clip(st["dist"] * .9 ** dy, 2, 25))
+        st["dist"] = float(np.clip(st["dist"] * .9 ** dy, 2, 34))
         st["toca"], st["sucio"], st["meta"] = time.time(), True, None
 
     def ensucia(*a):
@@ -178,14 +286,19 @@ def main():
             st["sucio"] = True
             if abs(d - st["dist"]) < .01:
                 st["meta"] = None
+        if st["anima"] != "quieto" or st["abajo"] != "quieto":
+            st["sucio"] = True
         if not st["sucio"]:
             continue
         st["sucio"] = False
+        fig.doblar(*de_animacion(st["anima"], t - st["t0"], fig.J))
+        st["abajo"] = st["anima"]
         a, b = math.radians(st["giro"]), math.radians(st["alto"])
         r = st["dist"] * max(1, .92 * h / w)
         ojo = st["foco"] + r * np.array([math.sin(a) * math.cos(b), math.sin(b), math.cos(a) * math.cos(b)])
         D.dibujar(ctx.screen, (w, h), ojo, st["foco"])
         rot.dibujar(st["nombre"], st["texto"], w, h, glfw.get_window_content_scale(win)[0])
+        bot.dibujar(st["anima"], st["encima"], w, h, glfw.get_window_content_scale(win)[0])
         glfw.swap_buffers(win)
     glfw.terminate()
 

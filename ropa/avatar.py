@@ -7,12 +7,13 @@ import json
 
 import numpy as np
 
-from .cuerpo import PARTES, RAIZ, cuerpo
+from .cuerpo import PARTES, RAIZ, cuerpo_base as cuerpo
 
 MEDIDAS = RAIZ / "avatar" / "medidas.json"
 NT, NA = 21, 48                                         # alturas y ángulos de cada tabla de radios
 CAIDA = .24                                             # del cuello al hombro
 ESPALDA = .36                                           # ancho que conserva el centro de la espalda
+VUELO = 2.2                                             # cuánto agranda Roblox el vuelo de las perneras en este cuerpo (medido en Studio)
 BAJO = -.12, .27                                        # pico del borde de una prenda corta: centro y subida en los lados
 
 
@@ -124,6 +125,8 @@ class Avatar:
             f = B.F[B.parte[B.F[:, 0]] == PARTES.index(p)]
             M0, (c, d) = _marco(a, b), E1[p]
             M1 = _marco(c, d)
+            if "Leg" in p:                             # por rebanadas horizontales, como casan las dos jaulas
+                M0 = M1 = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.]])
             if "Torso" in p:
                 M0, M1 = (np.array([_u(b - a), [1, 0, 0], [0, 0, 1.]]), np.array([[0, np.sign(d[1] - c[1]), 0], [1, 0, 0], [0, 0, 1.]]))
             R0 = _radios(B.V, f, a, b, M0, np.clip(t, .04, .66 if p == "LowerTorso" else .985 if p == "UpperTorso" else .96))
@@ -150,6 +153,9 @@ class Avatar:
         a, b, M0, R0, c, d, M1, R1 = self.tramos[p]
         L0, L1 = np.linalg.norm(b - a), np.linalg.norm(d - c)
         q = (P - a) @ M0.T
+        if "Leg" in p:
+            L0, L1 = a[1] - b[1], c[1] - d[1]
+            q[:, 1:] -= (q[:, :1] / L0) * (b - a)[[0, 2]]
         t, x, z = q[:, 0] / L0, q[:, 1], q[:, 2]
         th, r = np.arctan2(z, x), np.hypot(x, z)
         r0 = self._tabla(R0, t, th)
@@ -159,15 +165,18 @@ class Avatar:
             u = u * (1 - k) + k * u * (ESPALDA + (1 - ESPALDA) * u ** 4)
             th = np.where(z < 0, -np.arccos(np.clip(u, -1, 1)), th)
         r1 = self._tabla(R1, t, th)
-        rr = np.where(r < r0, r * r1 / r0, r1 + r - r0)
+        vu = 1.
+        if "Leg" in p:                                  # el vuelo crece hacia fuera; por dentro las perneras no se agrandan
+            vu = 1 + (VUELO - 1) * _s((np.cos(th) * (1 if "Left" in p else -1) + .75) / .9)
+        rr = np.where(r < r0, r * r1 / r0, r1 + (r - r0) * vu)
         if p == "UpperTorso":                           # el cuello del avatar es más fino que el hueco de la plantilla
             k = np.interp(r, [0, .30, .48, .62], [.76, .78, .84, 1])
             rr = rr * (1 - _s((t - .80) / .2)) + np.where(r < .62, r * k, rr) * _s((t - .80) / .2)
         s = np.where(t < 0, t * L0 * (.40 if "Arm" in p else 1), np.where(t > 1, L1 + (t - 1) * L0, t * L1))
         o = c + s[:, None] * M1[0]
         k = np.clip(t, 0, 1)[:, None] * (d - c)         # en el torso el eje va recto pero su centro se desplaza hacia atrás
-        if "Torso" in p:
-            o = o + k * [1, 0, 1]
+        if "Torso" in p or "Leg" in p:
+            o = o + (np.clip(t, -.3, 1.3)[:, None] * (d - c) if "Leg" in p else k) * [1, 0, 1]
         X = o + rr[:, None] * (np.cos(th)[:, None] * M1[1] + np.sin(th)[:, None] * M1[2])
         if p == "UpperTorso":                           # hombros caídos
             X[:, 1] -= CAIDA * _s((np.abs(X[:, 0]) - .28) / .62) * _s((t - .55) / .45)
@@ -185,6 +194,11 @@ class Avatar:
             q = W[:, PARTES.index(p)] * k
             W[:, PARTES.index(p)] -= q
             W[:, 0] += q
+        i, d = PARTES.index("LeftUpperLeg"), PARTES.index("RightUpperLeg")
+        ambas = (W[:, i] > 0) & (W[:, d] > 0)           # tela que se reparten los dos muslos: cada punto se estira con el de su lado
+        s = _s(V[:, 0] / .04 + .5)
+        t = W[:, i] + W[:, d]
+        W[:, i], W[:, d] = np.where(ambas, t * s, W[:, i]), np.where(ambas, t * (1 - s), W[:, d])
         for k, p in enumerate(PARTES):
             m = W[:, k] > 0
             if m.any():
@@ -195,16 +209,25 @@ class Avatar:
                 S[m] += W[m, k:k + 1] * X
         return S
 
-    def acomodar(self, V, Fo, vueltas=3):
-        """El cuerpo es aproximado: donde roza la cara de la prenda (V, Fo) se mete justo debajo."""
+    def acomodar(self, V, Fo, vueltas=3, W=None):
+        """El cuerpo es aproximado: donde roza la cara de la prenda (V, Fo) se mete justo debajo.  W: pesos, para no confundir una pernera con la otra."""
         from . import geom
         from .gl import normales
         X, Fo = self.V.copy(), Fo.astype(np.int32)
         N = normales(V, Fo)
         lo, hi = V.min(0) - .1, V.max(0) + .1
         m = np.where(((X > lo) & (X < hi)).all(1) & (self.parte != PARTES.index("Head")) & ~np.isin(self.parte, [PARTES.index("LeftHand"), PARTES.index("RightHand")]))[0]
+        gp, gf, ix = np.full(len(m), -1), np.zeros(len(Fo), np.int64), np.arange(len(Fo))
+        if W is not None:
+            de = lambda l: [PARTES.index(l + p) for p in ("UpperLeg", "LowerLeg", "Foot")]
+            s = (W[:, de("Left")].sum(1) - W[:, de("Right")].sum(1))[Fo].mean(1)
+            a, b = np.where(s > -.5)[0], np.where(s < .5)[0]
+            ix, gf = np.r_[a, b], np.r_[np.ones(len(a), np.int64), np.full(len(b), 2)]
+            pa = self.parte[m]
+            gp = np.where(np.isin(pa, de("Left")), 1, np.where(np.isin(pa, de("Right")), 2, np.where(X[m, 0] > 0, 1, 2)))
         for _ in range(vueltas):
-            q, c, h = geom.cercano(X[m], V, Fo, np.full(len(m), -1), np.zeros(len(Fo), np.int64))
+            q, c, h = geom.cercano(X[m], V, Fo[ix], gp, gf)
+            c = ix[c]
             n = N[Fo[c]].mean(1)
             n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
             s = ((X[m] - q) * n).sum(1)
@@ -241,6 +264,8 @@ class Avatar:
             R = R * (.96 if "Torso" in p else .95)       # un pelo más delgado que la tabla: la tela nunca queda a ras
             if "UpperArm" in p:
                 t = .07 + .93 * t
+            if "UpperLeg" in p:                          # la cabeza del muslo es más fina: gira dentro de la cadera sin asomar
+                R = R * (.80 + .20 * _s(t / .16))[:, None]
             C, L = c + t[:, None] * (d - c), np.linalg.norm(d - c)
             f = np.sin(np.linspace(0, np.pi / 2, 8))
             g = np.maximum(np.cos(np.linspace(0, np.pi / 2, 8)), 1e-4)
@@ -263,7 +288,7 @@ class Avatar:
                 V, F = tubo(C, np.full((6, NA), .235), M, 0)
                 pon(V, F, PARTES.index(p))
                 continue
-            r = R.min(1).mean() * (.25 if "Torso" in p else .35 if "UpperLeg" in p else .8)
+            r = R.min(1).mean() * (.25 if "Torso" in p else .16 if "UpperLeg" in p else .8)
             C = np.vstack([C[:1] - (f[::-1, None] * r) * M[0], C, C[-1:] + (f[:, None] * r) * M[0]])
             R = np.vstack([R[:1] * g[::-1, None], R, R[-1:] * g[:, None]])
             V, F = tubo(C, R, M, 0)

@@ -2,6 +2,7 @@
 /plantillas/
 /prendas/
 /avatar/
+/referencias/
 /claves/
 .env
 *.key
@@ -21,3 +22,6 @@ __pycache__/
 /.estado/
 desktop.ini
 .claude/settings.local.json
+
+# Mensajes entre las IA que trabajan en el proyecto
+/equipo/
