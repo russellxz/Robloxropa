@@ -12,6 +12,7 @@ import moderngl
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .avatar import avatar
 from .cuerpo import RAIZ, cuerpo
 from .enlace import PUERTO, recibir
 from .gl import Dibujante
@@ -95,8 +96,9 @@ def main():
     glfw.swap_interval(1)
     ctx = moderngl.create_context()
     D, rot, cola = Dibujante(ctx), Rotulo(ctx), queue.Queue()
-    B = cuerpo()
-    D.malla("cuerpo", B.V, B.F, color=(.75, .62, .52, 1))
+    A = avatar()
+    B = A or cuerpo()
+    D.malla("cuerpo", B.V, B.F, color=A.piel if A else (.75, .62, .52, 1))
     st = dict(giro=25., alto=8., dist=11.5, foco=np.array([0, .1, 0.]), meta=None, toca=0., sucio=True, raton=None, nombre="Robloxropa", texto="Esperando la próxima prenda")
 
     def aplicar(c, m):
@@ -108,6 +110,8 @@ def main():
             glfw.request_window_attention(win)
             return
         st["nombre"], st["texto"] = c.get("nombre", st["nombre"]), c.get("texto", st["texto"])
+        if "CV" in m:
+            D.malla("cuerpo", m["CV"], m["CF"], color=tuple(float(v) for v in m["piel"]))
         if q == "tela" and "F" in m or q == "prenda":
             if q == "tela":
                 D.malla("p", m["V"], m["F"], color=(*c.get("color", (.6, .63, .7)), 1))

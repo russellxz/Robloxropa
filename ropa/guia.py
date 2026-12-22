@@ -18,7 +18,8 @@ Consejos de estilo:
 - Más holgada: `holgura`, `holgura_bajo`, `holgura_manga`. Recta y corta (boxy): `bajo` más alto y `hombro` caído.
 - `suavidad` alisa los pliegues grandes de la malla (2 normal, 4 muy liso); `fuerza_pliegues`, `fuerza_relieve` y `arrugas_finas` controlan el mapa de normales.
 - Combina 2 o 3 colores: `colores` base/puno/manga/cuello/espalda/forro/hilo/metal/cierre/cordon/boton en '#rrggbb'.
-- Mira siempre también la espalda, los lados y un primer plano antes de exportar, y dobla la prenda: `capturar` con pose="brazos_en_cruz", "correr" o "sentado"."""
+- Mira siempre también la espalda, los lados y un primer plano antes de exportar, y dobla la prenda: `capturar` con pose="brazos_en_cruz", "correr" o "sentado".
+- La prenda se corta y se exporta siempre con la plantilla oficial, pero las capturas y la ventana la enseñan sobre el avatar de la persona, que es el que manda para juzgarla. Con sobre="clasico" se ve en el maniquí oficial. Lo que haya en el centro de la espalda se estrecha mucho en ese avatar: evita dibujos centrados pequeños atrás o hazlos anchos."""
 
 SUPERIOR = """# Parte de arriba (camiseta, camisa, sueter, sudadera, chaqueta, vestido)
 - cuello: redondo, pico, alto, cisne, camisa, solapa, capucha, ninguno · cuello_alto · cuello_ancho · escote_delante · escote_detras · escote_pico (true/false)

@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from . import exporta, extras, jaula, malla, pose as poses, prendas, rigido, simul, solido, telas, textura, tipos, valida
+from .avatar import avatar
 from .cuerpo import RAIZ, cuerpo
 from .enlace import Enlace
 
@@ -44,6 +45,41 @@ def _promedio(N, FN, n):
     s = np.zeros((n, 3))
     np.add.at(s, FN.ravel(), N)
     return s / np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-9)
+
+
+def colocar(S, rigida, A=None, pose=None):
+    """La prenda lista para dibujar y el cuerpo que la lleva (el avatar A o, sin él, el maniquí oficial), con o sin pose."""
+    from .gl import normales
+    B, V0, N0 = cuerpo(), S.V, S.N
+    guardado = getattr(S, "sobre_avatar", None)          # vestir el avatar es lo lento: se hace una vez por malla
+    C, J = A or B, A.huesos if A else None
+    CV = C.V
+    if rigida:
+        V = V0 + (A.anclas[S.ancla] - np.array(rigido.ANCLAS[S.ancla])) if A else V0
+    else:
+        V = V0
+        if A and guardado and guardado[0] is A and guardado[1] is V0:
+            V, CV = guardado[2:]
+        elif A:                                           # el forro se dibuja algo más hundido para que no asome
+            fo = S.F[S.zona == 2]
+            V = A.vestir(V0, S.W)
+            m = np.zeros(len(V), bool)
+            m[fo.ravel()] = True
+            m[S.F[S.zona == 1].ravel()] = False
+            V = V + np.where(m[:, None], normales(V, fo) * .035, 0)
+            CV = A.acomodar(V, S.F[:S.n_cara])
+            S.sobre_avatar = A, V0, V, CV
+        if pose:
+            V, CV = poses.posar(V, S.W, pose, J), poses.posar_cuerpo(CV, C.parte, pose, J)
+    try:
+        if (A or pose) and not rigida:
+            S.V = V
+            S.N = _promedio(normales(V[S.F].reshape(-1, 3), np.arange(3 * len(S.F)).reshape(-1, 3)), S.FN, len(N0))
+        else:
+            S.V = V
+        return (*S.esquinas(), V, CV, C.F, A.piel if A else PIEL)
+    finally:
+        S.V, S.N = V0, N0
 
 
 class Fallo(ValueError):
@@ -114,6 +150,7 @@ class Prenda:
         self.nombre, self.d, self.aviso = nombre, e, aviso or (lambda *a, **k: None)
         self.e = _resuelta(e)
         self.x = self.S = self.tex = self.J = None
+        self.sobre = avatar                             # cuerpo sobre el que se enseña (None: maniquí oficial)
         self.rigida = e["base"] == "rigido"
 
     # ---------------------------------------------------------------- pasos
@@ -126,7 +163,27 @@ class Prenda:
         self.pat.longitudes()
         self.alta = malla.Alta(self.pat, int(e["calidad"]))
         self.x0 = malla.suavizar(self.alta.M @ self.pat.P, self.alta.E, np.where(self.alta.borde, 0, .5)[:, None], self.alta.k)
-        self.aviso("tela", V=self.x0, F=self.alta.F, texto="Patrón cosido")
+        self._pesos_tela()
+        self.aviso("tela", texto="Patrón cosido", **self._tela(self.x0))
+
+    def _pesos_tela(self):
+        """Pesos de la tela fina, para enseñar la simulación sobre el avatar."""
+        a, p, self._cv = self.alta, self.pat, None
+        manga = np.concatenate([np.full((g.shape[0] - 1) * (g.shape[1] - 1), q.info.get("tipo") == "manga") for g, q in zip(a.rej, p.paneles)])
+        lado = a.M @ p.lado
+        self.Wx = solido.pesos(self.x0, self.e["base"], solido.hasta_sisa(self.x0, a.Q, manga),
+                               np.where(np.abs(lado) > .99, np.sign(lado), 0) if self.e["base"] == "pantalon" else None)
+
+    def _tela(self, x):
+        A = self.sobre()
+        if not A:
+            B = cuerpo()
+            return dict(V=x, F=self.alta.F, CV=B.V, CF=B.F, piel=np.array(PIEL))
+        V = A.vestir(x, self.Wx)
+        if self._cv is None:                            # una vez, con la malla gruesa (sus nudos son los primeros de la fina)
+            Q = self.pat.Q
+            self._cv = A.acomodar(V[:len(self.pat.P)], np.vstack([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]]), 2)
+        return dict(V=V, F=self.alta.F, CV=self._cv, CF=A.F, piel=np.array(A.piel))
 
     def simular(self):
         if self.rigida:
@@ -136,7 +193,7 @@ class Prenda:
         t = simul.Tela(a, self.x0, cuerpo(), a.M @ p.offset, a.M @ p.fijo, np.where(np.abs(lado) > .99, np.sign(lado), 0).astype(np.int8),
                        rigidez=e["rigidez"], grosor=e["grosor"], semilla=e["semilla"], presion=e.get("presion", 0.))
         n = int(e["segundos"] * 600)
-        self.x = t.correr(n, cada=max(n // 60, 1), aviso=lambda x, f: self.aviso("tela", V=x, F=a.F, texto=f"Simulando la caída de la tela… {f:.0%}")).copy()
+        self.x = t.correr(n, cada=max(n // 60, 1), aviso=lambda x, f: self.aviso("tela", texto=f"Simulando la caída de la tela… {f:.0%}", **self._tela(x))).copy()
 
     def construir(self):
         self.J = None
@@ -152,9 +209,9 @@ class Prenda:
         self.mostrar(f"{len(self.S.F)} triángulos · texturas listas")
 
     def mostrar(self, texto, con=True):
-        V, F, N, uv, tg = self.S.esquinas()
+        V, F, N, uv, tg, _, CV, CF, piel = colocar(self.S, self.rigida, self.sobre())
         t = {k: self.tex[k] for k in self.tex} if con and self.tex else {}
-        self.aviso("prenda", V=V, F=F, N=N, uv=uv, tan=tg, texto=texto, **t)
+        self.aviso("prenda", V=V, F=F, N=N, uv=uv, tan=tg, CV=CV, CF=CF, piel=np.array(piel), texto=texto, **t)
 
     def hacer(self, cam, desde="patron"):
         t = {}
@@ -310,31 +367,24 @@ class Taller:
         return N, t
 
     # ------------------------------------------------------------ capturas
-    def captura(self, nombre, vistas=("frente", "espalda", "izquierda", "derecha"), modo="textura", acercar=1., altura=None, jaula=False, maniqui=True, ancho=460, alto=560, pose=None):
+    def captura(self, nombre, vistas=("frente", "espalda", "izquierda", "derecha"), modo="textura", acercar=1., altura=None, jaula=False, maniqui=True, ancho=460, alto=560, pose=None, sobre="avatar"):
         P = self.abrir(nombre)
         d = self.cam.d
         if modo not in ("textura", "arcilla", "malla", "normales"):
             raise Fallo("modo: textura, arcilla, malla o normales")
         if pose and (pose not in poses.POSES or P.rigida):
             raise Fallo(f"pose: {', '.join(poses.POSES)} (solo ropa en capas)")
-        V0, N0, B = P.S.V, P.S.N, cuerpo()
-        try:
-            if pose:
-                from .gl import normales
-                P.S.V = poses.posar(V0, P.S.W, pose)
-                P.S.N = normales(P.S.V[P.S.F].reshape(-1, 3), np.arange(3 * len(P.S.F)).reshape(-1, 3))
-                P.S.N = _promedio(P.S.N, P.S.FN, len(N0))
-            V, F, N, uv, tg = P.S.esquinas()
-        finally:
-            P.S.V, P.S.N = V0, N0
-        if pose:
-            d.malla("cuerpo", poses.posar_cuerpo(pose), B.F, color=(1, .25, .65, 1))
+        if sobre not in ("avatar", "clasico"):
+            raise Fallo("sobre: avatar (el de la persona) o clasico (maniquí oficial)")
+        B, A = cuerpo(), avatar() if sobre == "avatar" and not jaula else None
+        V, F, N, uv, tg, VP, CV, CF, piel = colocar(P.S, P.rigida, A, pose)
+        d.malla("cuerpo", CV, CF, color=(1, .25, .65, 1) if pose else piel)
         for k in P.tex:
             d.textura(k, P.tex[k])
         d.malla("p", V, F, N, uv, tg, texturas=modo in ("textura", "normales"), color=(.62, .64, .70, 1))
         d.quitar("lineas"), d.quitar("jaula")
         if modo == "malla":
-            d.malla("lineas", poses.posar(V0, P.S.W, pose) if pose else V0, P.S.F, color=(.08, .10, .2, .75), lineas=True)
+            d.malla("lineas", VP, P.S.F, color=(.08, .10, .2, .75), lineas=True)
         if jaula and not P.rigida:
             d.malla("jaula", P.jaula()["V"], cuerpo().JF, color=(.9, .2, .1, .8), lineas=True)
         a, b = V.min(0), V.max(0)
@@ -353,8 +403,7 @@ class Taller:
             fs.append(self.cam.foto(ancho, alto, g, h, dist, foco, modo={"arcilla": 2, "malla": 2, "normales": 1}.get(modo, 0),
                                     visibles=None if maniqui else {"p", "lineas", "jaula"}))
         d.quitar("lineas"), d.quitar("jaula")
-        if pose:
-            d.malla("cuerpo", B.V, B.F, color=PIEL)
+        d.malla("cuerpo", B.V, B.F, color=PIEL)          # el horneado cuenta con el maniquí oficial
         return fs
 
     def hoja_texturas(self, nombre, lado=512):

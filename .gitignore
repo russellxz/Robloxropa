@@ -1,6 +1,7 @@
 # Contenido que no debe subirse (el repositorio es público)
 /plantillas/
 /prendas/
+/avatar/
 /claves/
 .env
 *.key

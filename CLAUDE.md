@@ -67,17 +67,26 @@ Añadido por la IA; lo de arriba son las instrucciones originales. Además: el M
 - Los FBX deben llevar la fecha fija `exporta.FECHA`: con otra, Roblox no los lee.
 - Studio gira la malla 180° al importar (izquierda = -x).
 
+## El avatar de la persona es el maniquí de trabajo
+- Pidió trabajar toda la ropa sobre su avatar R15. `ropa/avatar.py` lo construye con sus medidas y articulaciones (`avatar/medidas.json`, fuera de Git; se toman con `studio/medir_avatar.lua`). Si cambia de avatar, volver a medir. Sin ese archivo se usa el maniquí oficial.
+- **Es una aproximación**: Roblox niega leer las mallas y jaulas del cuerpo porque son de otros creadores, y ese bloqueo no se rodea.
+- El corte, la simulación, las jaulas y el FBX siguen con la plantilla oficial (Roblox lo exige); la prenda se estira al avatar solo para enseñarla.
+- `ESPALDA` y `BAJO` se midieron en Studio con ChaquetaOcaso: la espalda se estrecha al 36% en el centro y el borde de las prendas cortas cae en pico. Con otras prendas está sin comparar.
+- En Studio, con pantalón ancho debajo, el bajo de la chaqueta se abre por el centro de la espalda; el programa no simula otras prendas debajo.
+
 ## Falta
 1. Importar el FBX corregido de ChaquetaOcaso y repetir el validador oficial. **La persona pidió no subir nada más: preguntar antes.**
 2. Probar en Studio un accesorio rígido y las demás prendas; probar el MCP desde ChatGPT.
+3. ChaquetaOcaso: ensanchar el dibujo de la espalda y alargar algo el bajo para que luzcan en su avatar.
 
 ## Puntos débiles conocidos
 - Con el brazo muy adelantado (correr) asoma algo de hombro por delante de la axila; con la pierna muy levantada se ve piel en la ingle (pantalón, short) y se cuela entre la tela (vestido, falda). `capturar(pose=...)` lo enseña y `validar` avisa si la tela se estira de más.
 - La jaula exterior deja fuera entre el 5% y el 20% de los vértices (Roblox rechaza desde 65%) y añade cruces en las axilas.
 - La malla tiene entre 0% y 11% de caras que se atraviesan (forro y pliegues); Roblox no publica el límite.
+- La ventana abierta por el MCP se cierra si se cierra el cliente; con el acceso directo, no.
 - En cuerpos estrechos los dibujos de la espalda se estrechan con la tela.
 
 ## Mapa del código (`ropa/`)
-cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
+cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · avatar (maniquí de la persona) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
 
 Entorno: `~/.robloxropa/venv` (fuera de OneDrive). Reinstalar: `python instalar.py`. Pruebas: `python -m unittest discover tests`.

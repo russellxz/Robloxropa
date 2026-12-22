@@ -15,9 +15,9 @@ POSES = {
 }
 
 
-def giros(pose):
-    """Giro R y traslación t de cada parte del cuerpo."""
-    J, M = cuerpo().huesos, {}
+def giros(pose, J=None):
+    """Giro R y traslación t de cada parte del cuerpo.  J: articulaciones (las del maniquí oficial si no se dan)."""
+    J, M = J or cuerpo().huesos, {}
 
     def de(h):
         if h not in J or h in ("Root", "HumanoidRootNode"):
@@ -32,14 +32,13 @@ def giros(pose):
     return np.stack([M[p][0] for p in PARTES]), np.stack([M[p][1] for p in PARTES])
 
 
-def posar(V, W, pose):
-    R, t = giros(pose)
+def posar(V, W, pose, J=None):
+    R, t = giros(pose, J)
     return np.einsum("nk,kij,nj->ni", W, R, V) + W @ t
 
 
-def posar_cuerpo(pose):
-    B = cuerpo()
-    return posar(B.V, np.eye(len(PARTES))[B.parte], pose)
+def posar_cuerpo(V, parte, pose, J=None):
+    return posar(V, np.eye(len(PARTES))[parte], pose, J)
 
 
 def estirones(S, pose):

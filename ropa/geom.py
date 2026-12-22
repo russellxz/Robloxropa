@@ -19,17 +19,26 @@ def cercano(P, V, F, gp, gf):
         r[t] = 0
         for k in range(3):
             r[t] = max(r[t], np.sqrt(((V[F[t, k]] - c[t]) ** 2).sum()))
+    cx, cy, cz = c[:, 0].copy(), c[:, 1].copy(), c[:, 2].copy()
     for i in nb.prange(n):
-        b = 1e18
-        cual[i] = -1
+        # primero el triángulo de centro más próximo: da una cota buena y casi todos los demás se descartan sin calcularlos
+        px, py, pz = P[i, 0], P[i, 1], P[i, 2]
+        b, cual[i], t0, m = 1e18, -1, -1, 1e18
         for t in range(len(F)):
             if gp[i] >= 0 and gf[t] != gp[i]:
                 continue
-            if np.sqrt((c[t, 0] - P[i, 0]) ** 2 + (c[t, 1] - P[i, 1]) ** 2 + (c[t, 2] - P[i, 2]) ** 2) - r[t] >= b:
+            d = (cx[t] - px) ** 2 + (cy[t] - py) ** 2 + (cz[t] - pz) ** 2
+            if d < m:
+                m, t0 = d, t
+        for j in range(-1, len(F)):
+            t = t0 if j < 0 else j
+            if t < 0 or (j == t0) or (gp[i] >= 0 and gf[t] != gp[i]):
+                continue
+            if (cx[t] - px) ** 2 + (cy[t] - py) ** 2 + (cz[t] - pz) ** 2 >= (b + r[t]) ** 2:
                 continue
             x = punto_tri(P[i], V[F[t, 0]], V[F[t, 1]], V[F[t, 2]])
-            d = np.sqrt((x[0] - P[i, 0]) ** 2 + (x[1] - P[i, 1]) ** 2 + (x[2] - P[i, 2]) ** 2)
-            if d < b:
+            d = np.sqrt((x[0] - px) ** 2 + (x[1] - py) ** 2 + (x[2] - pz) ** 2)
+            if d < b or (d == b and t < cual[i]):      # empates (arista compartida): siempre el de menor número
                 b, cual[i] = d, t
                 q[i] = x
         dist[i] = b

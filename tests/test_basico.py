@@ -68,6 +68,30 @@ class Basico(unittest.TestCase):
         W = solido.pesos(np.array([[.01, -1.2, 0.]]), "pantalon", None, np.array([1]))
         self.assertAlmostEqual(W[0, [c.PARTES.index("RightUpperLeg"), c.PARTES.index("RightLowerLeg")]].sum(), 0)
 
+    def test_avatar(self):
+        """Con las medidas de un avatar inventado y alto, la manga acaba en su muñeca y el bajo en su cadera."""
+        import json
+        from ropa import avatar, cuerpo as c
+        d = dict(piel="#806040", partes={}, puntos={}, anclajes={})
+        for l, s in (("Left", -1), ("Right", 1)):       # ejes de Studio: mira a -z y su izquierda es -x
+            for q, t, m in (("UpperArm", (.8, 1.4, .7), (1.1, .6, 0)), ("LowerArm", (.7, 1.2, .7), (1.4, -.4, 0)), ("Hand", (.5, 1, .7), (1.6, -1.3, 0)),
+                            ("UpperLeg", (.8, 3.2, .9), (.4, -2.7, 0)), ("LowerLeg", (.7, 3.4, .8), (.4, -5.8, 0)), ("Foot", (.6, .7, 1.4), (.4, -7.7, -.4))):
+                d["partes"][l + q] = [t, [s * m[0], m[1], m[2]]]
+            for q, m in dict(Shoulder=(.95, 1.2), Elbow=(1.25, .1), Wrist=(1.6, -.9), Hip=(.4, -1.05), Knee=(.4, -4.2), Ankle=(.4, -7.4)).items():
+                d["puntos"][l + q] = [s * m[0], m[1], 0]
+        d["partes"].update(Head=[(1.2, 1, 1), (0, 2.25, 0)], UpperTorso=[(1.9, 2.9, 1.1), (0, .55, 0)], LowerTorso=[(1.3, .9, .8), (0, -.95, 0)])
+        d["puntos"].update(Neck=[0, 1.84, 0], Waist=[0, -.68, 0])
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "m.json"
+            f.write_text(json.dumps(d), encoding="utf8")
+            A = avatar.Avatar(f)
+        self.assertTrue(np.isfinite(A.V).all())
+        W = np.eye(len(c.PARTES))
+        i = [c.PARTES.index(k) for k in ("LeftLowerArm", "LowerTorso")]
+        r = A.vestir(np.array([cuerpo().huesos["LeftHand"], [0, -.157, .3]]), W[i])
+        np.testing.assert_allclose(r[0], [1.6, -.9, 0], atol=.05)
+        self.assertAlmostEqual(r[1, 1], -1.05 + avatar.BAJO[0], delta=.05)
+
     def test_plantilla(self):
         B = cuerpo()
         self.assertEqual(len(B.jaula["UV"]), 1709)
