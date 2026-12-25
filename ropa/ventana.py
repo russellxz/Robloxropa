@@ -183,18 +183,24 @@ def escuchar(srv, cola):
         threading.Thread(target=uno, args=(c,), daemon=True).start()
 
 
-def main():
+def main(coleccion=None):
+    """coleccion: archivo JSON con otros conjuntos para esta ventana (sin él, prendas/conjuntos.json)."""
+    if coleccion:
+        conjuntos.usar(coleccion)
     srv = socket.socket()
     if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     try:
         srv.bind(("127.0.0.1", PUERTO))
-    except OSError:                                    # ya hay una abierta: la trae al frente
-        from .enlace import empaquetar
-        with socket.create_connection(("127.0.0.1", PUERTO), 3) as s:
-            s.sendall(empaquetar(dict(que="mostrar")))
-        return
-    srv.listen(8)
+        srv.listen(8)
+    except OSError:                                    # ya hay una abierta
+        srv.close()
+        srv = None
+        if not coleccion:                              # la trae al frente
+            from .enlace import empaquetar
+            with socket.create_connection(("127.0.0.1", PUERTO), 3) as s:
+                s.sendall(empaquetar(dict(que="mostrar")))
+            return
     if not glfw.init():
         sys.exit("No se pudo abrir la ventana")
     for k, v in ((glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3), (glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE), (glfw.SAMPLES, 4),
@@ -367,7 +373,8 @@ def main():
             aplicar(json.loads(str(z["cab"])), {k: z[k] for k in z.files if k != "cab"})
         except Exception:
             pass
-    threading.Thread(target=escuchar, args=(srv, cola), daemon=True).start()
+    if srv:
+        threading.Thread(target=escuchar, args=(srv, cola), daemon=True).start()
     t0 = time.time()
     while not glfw.window_should_close(win):
         mini = glfw.get_window_attrib(win, glfw.ICONIFIED)

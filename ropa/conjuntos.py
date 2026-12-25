@@ -6,25 +6,36 @@ import hashlib
 import json
 import os
 import re
+from pathlib import Path
 
 import numpy as np
 
 from .cuerpo import RAIZ
 
 PRENDAS = RAIZ / "prendas"
-LISTA, VISTAS = PRENDAS / "conjuntos.json", PRENDAS / "_vistas"
+OTRA = os.environ.get("ROPA_CONJUNTOS")                  # colección suelta, abierta con «python -m ropa coleccion»
+LISTA, VISTAS = Path(OTRA) if OTRA else PRENDAS / "conjuntos.json", PRENDAS / "_vistas"
+
+
+def usar(archivo):
+    """Cambia la lista de conjuntos en este proceso y en los que él abra."""
+    global LISTA, OTRA
+    if Path(archivo).resolve() == (PRENDAS / "conjuntos.json").resolve():
+        return
+    OTRA = os.environ["ROPA_CONJUNTOS"] = str(Path(archivo).resolve())
+    LISTA = Path(OTRA)
 
 
 def leer():
     try:
-        d = json.loads(LISTA.read_text(encoding="utf8"))
+        d = json.loads(LISTA.read_text(encoding="utf-8-sig"))
         return {str(k): [str(p) for p in v] for k, v in d.items() if isinstance(v, list) and v}
     except (OSError, ValueError, AttributeError):
         return {}
 
 
 def archivo(nombre):
-    return VISTAS / (re.sub(r"[^A-Za-z0-9]+", "_", nombre) + "_" + hashlib.sha1(nombre.encode()).hexdigest()[:6] + ".npz")
+    return VISTAS / (re.sub(r"[^A-Za-z0-9]+", "_", nombre) + "_" + hashlib.sha1(((OTRA or "") + nombre).encode()).hexdigest()[:6] + ".npz")
 
 
 def huella(prendas):

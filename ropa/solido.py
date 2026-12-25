@@ -369,7 +369,7 @@ class Solido:
         elif base == "superior":
             calca = (np.abs(sisa) < .16) & (P[:, 1] < cuerpo().huesos["LeftUpperArm"][1] - .10) & (P[:, 1] > cuerpo().huesos["LeftUpperArm"][1] - .62)
         calca &= ~fina
-        doble = bool(amplio or e.get("pelo")) and len(F) <= obj
+        doble = bool(amplio or e.get("pelo") or e.get("refuerzo_sisa")) and len(F) <= obj
         if doble:
             # Misma diagonal, mismos pesos y espesor corto en todos los pliegues.
             # Así el forro no tiende puentes entre vértices de poses distintas.

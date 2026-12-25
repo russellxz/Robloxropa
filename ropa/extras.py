@@ -190,13 +190,48 @@ class Sitio:
         return self.x[v], self.N[v]
 
 
+def solapas(sitio, cierre):
+    """Dos cantos de vaquero doblados que parten del carro de la cremallera."""
+    x, y, pendiente = cierre
+    t = np.linspace(0., 1., 7)
+    v = .598 * t
+    for lado in (-1, 1):
+        u = x + (pendiente * v * (1 + .35*t) if lado == 1 else -.265 * v)
+        muestras = [sitio("delantero", a, y + b) for a, b in zip(u, v)]
+        C, N = (np.stack(r) for r in zip(*muestras))
+        for _ in range(3):
+            for r in (C, N):
+                r[1:-1] = .25 * (r[:-2] + 2*r[1:-1] + r[2:])
+        N[:, 2] = np.maximum(N[:, 2], .74)
+        N /= np.linalg.norm(N, axis=1, keepdims=True)
+        C += (.033 + .044*t)[:, None] * N
+        C[:, 2] = np.maximum(C[:, 2], .484)
+        C[:, 0] += lado * .015
+        # El canto metálico sobresale del pliegue triangular de tela.
+        p = tubo(C, .057, 5)
+        for i, eje in enumerate(np.gradient(C, axis=0)):
+            _, z, ancho = _marco(eje, N[i])
+            w = .047 + (.185 if lado == 1 else .076) * t[i]
+            perfil = np.array([[-.013, .003], [0., .030], [.028, .026], [w, .008], [.029, -.018]])
+            p["V"][5*i:5*i+5] = C[i] + perfil @ np.stack([-lado*ancho, z])
+            if i == 0 or i == len(t)-1:
+                p["V"][-2 if i == 0 else -1] = C[i] - lado*.026*ancho + z*.006
+        # La normal hacia la solapa está invertida en una de las dos cintas.
+        a, b, c = p["V"][p["F"]].transpose(1, 0, 2)
+        if np.sum(a * np.cross(b, c)) < 0:
+            p["F"], p["FU"] = p["F"][:, ::-1], p["FU"][:, ::-1]
+        yield dict(p, clave="cuello", ancla=C[0], pegado=True, solapa=True)
+
+
 def crear(e, pat, alta, x):
     out = []
     S = Sitio(pat, alta, x, e)
     nombres = [p.nombre for p in pat.paneles]
     if e.get("corte_amplio") and e.get("vista_interior"):
-        from .amplio import vista_interior
+        from .amplio import vista_interior, vuelta
         out.extend(vista_interior(e, lado) for lado in (-1, 1))
+        if e.get("vuelta_bajo"):
+            out.extend(vuelta(e, lado) for lado in (-1, 1))
     if e.get("pelo") and e["base"] == "superior":
         from .pelo import cuello
         out.append(cuello(S, e["pelo"] if isinstance(e["pelo"], str) else e["colores"]["cuello"], e["semilla"]))
@@ -209,8 +244,11 @@ def crear(e, pat, alta, x):
             hueso = lado + "UpperArm"
             a = J[hueso]
             eje = J[lado + "LowerArm"] - a
-            centros = a + np.array([.07, .24, .56, .80])[:, None] * eje
-            panel = tubo(centros, [.305, .345, .33, .31], 12)
+            # El hombro gira alrededor de la articulación. La copa interior
+            # debe contener también el extremo del brazo situado sobre su eje.
+            centros = a + np.array([-.55, .04, .52, 1.04])[:, None] * eje
+            centros[:, 0] += np.sign(a[0]) * .044
+            panel = tubo(centros, [.344, .38, .4, .312], 12)
             out.append(dict(panel, ancla=centros[1], hueso=hueso, clave="manga", rugosidad=.82))
     if e.get("puno_abotonado"):
         for p in pat.paneles:
@@ -222,6 +260,8 @@ def crear(e, pat, alta, x):
                 out.append(dict(domo(pt + n * .014, n, .046, lados=6), ancla=pt, **METAL))
     if e.get("cremallera_diagonal") and "delantero" in nombres:
         d = e["cremallera_diagonal"]
+        if e.get("solapas"):
+            out.extend(solapas(S, d))
         P, N = S("delantero", d[0], d[1])
         y, z, xx = _marco(np.array([0., 1., 0.]), N)
         centro = P + z * .045
@@ -258,10 +298,14 @@ def crear(e, pat, alta, x):
             C, largo = [], e.get("cordon_largo", .55)
             for t in np.linspace(.02, largo, 7):
                 p, n = S("delantero", s * (.15 + .02 * np.sin(t * 9 + s)), t, True)
-                C.append(p + n * .022)
+                C.append(p + n * (.064 if e.get("corte_amplio") else .022))
             C = np.array(C)
             C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4
-            out.append(dict(tubo(C, .017, 6), clave="cordon", rugosidad=.85, trenzado=True, ancla=C[2]))
+            ancho = .017
+            if e.get("corte_amplio"):
+                C[:, 2] = np.maximum(C[:, 2], .59 + .11 * np.linspace(0., 1., len(C)))
+                ancho = .024
+            out.append(dict(tubo(C, ancho, 6), clave="cordon", rugosidad=.85, trenzado=True, ancla=C[2]))
             d = C[-1] - C[-2]
             d /= np.linalg.norm(d)
             out.append(dict(tubo([C[-1] - d * .01, C[-1] + d * .035, C[-1] + d * .075], [.021, .022, .019], 6), clave="metal", metal=1., rugosidad=.32, ancla=C[2]))
