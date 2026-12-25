@@ -1,5 +1,6 @@
 """Uso sin MCP:  python -m ropa crear Nombre sudadera '{"holgura":0.2}'
-python -m ropa conjunto Interior Exterior  (también modificar, capturar, validar, exportar, lista, ayuda)"""
+python -m ropa conjunto Interior Exterior  (también modificar, capturar, validar, exportar, lista, ayuda)
+python -m ropa coleccion archivo.json  (objeto con un nombre por lista de prendas, de dentro afuera)"""
 import json
 import sys
 
@@ -12,6 +13,15 @@ def main(a):
     from PIL import Image
     import numpy as np
     from .motor import Fallo, Taller
+    if a[0] == "coleccion":
+        from .ventana import main as mostrar
+        try:
+            with open(a[1], encoding="utf-8-sig") as f:
+                conjuntos = json.load(f)
+            mostrar(conjuntos)
+        except (Fallo, IndexError, OSError, json.JSONDecodeError) as e:
+            sys.exit(f"No se pudo abrir la colección. {e}")
+        return
     T = Taller()
     try:
         js = lambda i: json.loads(a[i]) if len(a) > i else {}
@@ -40,5 +50,6 @@ def main(a):
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf8")
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(encoding="utf8")
     main(sys.argv[1:])

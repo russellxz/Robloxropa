@@ -55,9 +55,11 @@ class Rotulo:
 
 
 class Botones:
-    """Fila de botones de animación en la parte de abajo."""
+    """Botonera adaptable para las animaciones o el selector de conjuntos."""
 
-    def __init__(self, ctx):
+    def __init__(self, ctx, opciones=None):
+        self.arriba = opciones is not None
+        self.opciones = opciones or {k: r for k, (r, _) in ANIMACIONES.items()}
         self.ctx, self.pr, self.clave, self.t, self.cajas = ctx, ctx.program(VS, FS), None, None, []
         self.va = ctx.vertex_array(self.pr, [(ctx.buffer(np.array([0, 0, 1, 0, 0, 1, 1, 1], "f4").tobytes()), "2f", "p")])
 
@@ -68,7 +70,7 @@ class Botones:
             f = ImageFont.load_default()
         al, pa, se = int(34 * esc), int(14 * esc), int(8 * esc)
         filas, x = [[]], 0
-        for k, (r, _) in ANIMACIONES.items():           # si no caben en una fila, pasan a la siguiente
+        for k, r in self.opciones.items():
             a = int(f.getlength(r)) + 2 * pa
             if x + a > w - 2 * pa and filas[-1]:
                 filas.append([])
@@ -91,7 +93,8 @@ class Botones:
 
     def en(self, x, y, h):
         """Botón que hay en el punto (x, y) de la ventana, en píxeles."""
-        y -= h - getattr(self, "alto", 0)
+        if not self.arriba:
+            y -= h - getattr(self, "alto", 0)
         return next((k for k, a, b, c, d in self.cajas if a <= x <= c and b <= y <= d), None)
 
     def dibujar(self, activa, encima, w, h, esc):
@@ -99,7 +102,8 @@ class Botones:
             self.clave = activa, encima, w, esc
             self._pintar(activa, encima, w, esc)
         self.t.use(9)
-        self.pr["t"], self.pr["r"] = 9, (-1, -1, 2, self.alto / h * 2)
+        alto = self.alto / h * 2
+        self.pr["t"], self.pr["r"] = 9, (-1, 1 - alto if self.arriba else -1, 2, alto)
         self.ctx.disable(moderngl.DEPTH_TEST)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
@@ -172,7 +176,7 @@ def escuchar(srv, cola):
         threading.Thread(target=uno, args=(c,), daemon=True).start()
 
 
-def main():
+def _servidor():
     srv = socket.socket()
     if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -184,12 +188,36 @@ def main():
             s.sendall(empaquetar(dict(que="mostrar")))
         return
     srv.listen(8)
+    return srv
+
+
+def cargar_coleccion(conjuntos):
+    """Prepara las capas antes de que GLFW tome el contexto de dibujo."""
+    from .motor import Taller, Fallo
+    if not isinstance(conjuntos, dict) or not conjuntos:
+        raise Fallo("Indica un conjunto o más, cada uno con nombre y lista de prendas")
+    taller = Taller(False)
+    vistas = []
+    for titulo, nombres in conjuntos.items():
+        if not isinstance(titulo, str) or not titulo.strip():
+            raise Fallo("Falta el nombre del conjunto")
+        m = taller.conjunto(nombres)
+        c = dict(que="prenda", nombre=titulo, capas=len(nombres), texto=" + ".join(nombres))
+        vistas.append((c, m))
+    return vistas
+
+
+def main(conjuntos=None):
+    vistas = cargar_coleccion(conjuntos) if conjuntos is not None else []
+    srv = None if vistas else _servidor()
+    if not vistas and srv is None:
+        return
     if not glfw.init():
         sys.exit("No se pudo abrir la ventana")
     for k, v in ((glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3), (glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE), (glfw.SAMPLES, 4),
                  (glfw.SCALE_TO_MONITOR, glfw.TRUE)):
         glfw.window_hint(k, v)
-    win = glfw.create_window(760, 820, "Robloxropa", None, None)
+    win = glfw.create_window(760, 690 if vistas else 820, "Robloxropa", None, None)
     try:
         from .icono import imagen
         glfw.set_window_icon(win, 2, [imagen(48), imagen(16)])
@@ -199,6 +227,7 @@ def main():
     glfw.swap_interval(1)
     ctx = moderngl.create_context()
     D, rot, bot, cola = Dibujante(ctx), Rotulo(ctx), Botones(ctx), queue.Queue()
+    selector = Botones(ctx, {i: f"{i + 1}  {c['nombre']}" for i, (c, _) in enumerate(vistas)}) if vistas else None
     A = avatar()
     B = A or cuerpo()
     from .cuerpo import PARTES
@@ -234,14 +263,32 @@ def main():
             st["meta"] = (np.array([0, (a[1] + b[1]) / 2, 0]), float(np.clip(np.linalg.norm(b - a) * 2.35, 4.2, 26)))
         st["sucio"] = True
 
+    def elegir(i):
+        aplicar(*vistas[i])
+        st["indice"] = i
+        glfw.set_window_title(win, f"Robloxropa · {st['nombre']} · {st['texto']}")
+
+    def tecla(w, k, sc, a, mods):
+        if a != glfw.PRESS or not vistas:
+            return
+        if k in (glfw.KEY_LEFT, glfw.KEY_RIGHT):
+            elegir((st["indice"] + (1 if k == glfw.KEY_RIGHT else -1)) % len(vistas))
+        elif glfw.KEY_1 <= k <= glfw.KEY_9 and k - glfw.KEY_1 < len(vistas):
+            elegir(k - glfw.KEY_1)
+
     def b_en(w, x, y):
         fw, fh = glfw.get_framebuffer_size(w)
         ww, wh = glfw.get_window_size(w)
-        return bot.en(x * fw / max(ww, 1), y * fh / max(wh, 1), fh)
+        x, y = x * fw / max(ww, 1), y * fh / max(wh, 1)
+        i = selector.en(x, y, fh) if selector else None
+        return i if i is not None else bot.en(x, y, fh)
 
     def boton(w, b, a, mods):
         x, y = glfw.get_cursor_pos(w)
         k = b_en(w, x, y)
+        if a == glfw.PRESS and isinstance(k, int):
+            elegir(k)
+            return
         if a == glfw.PRESS and k:
             st["anima"], st["t0"], st["sucio"] = k, time.time(), True
             return
@@ -264,18 +311,24 @@ def main():
     def ensucia(*a):
         st["sucio"] = True
     glfw.set_mouse_button_callback(win, boton)
+    glfw.set_key_callback(win, tecla)
     glfw.set_cursor_pos_callback(win, mover)
     glfw.set_scroll_callback(win, rueda)
     glfw.set_framebuffer_size_callback(win, ensucia)
     glfw.set_window_refresh_callback(win, ensucia)
     ultima = ESTADO / "vista.npz"
-    if ultima.exists():                                # al abrirla sola enseña lo último que se hizo
+    if vistas:
+        elegir(0)
+        st.update(giro=0., alto=0., anima="natural", toca=time.time())
+        st["foco"], st["dist"] = st["meta"]
+    elif ultima.exists():                              # al abrirla sola enseña lo último que se hizo
         try:
             z = np.load(ultima)
             aplicar(json.loads(str(z["cab"])), {k: z[k] for k in z.files if k != "cab"})
         except Exception:
             pass
-    threading.Thread(target=escuchar, args=(srv, cola), daemon=True).start()
+    if srv:
+        threading.Thread(target=escuchar, args=(srv, cola), daemon=True).start()
     t0 = time.time()
     while not glfw.window_should_close(win):
         mini = glfw.get_window_attrib(win, glfw.ICONIFIED)
@@ -290,7 +343,7 @@ def main():
         w, h = glfw.get_framebuffer_size(win)
         if mini or not w or not h:
             continue
-        if st["raton"] is None and t - st["toca"] > 6:  # gira despacio mientras nadie la toca
+        if not vistas and st["raton"] is None and t - st["toca"] > 6:
             st["giro"] += 14 * dt
             st["sucio"] = True
         if st["meta"]:
@@ -311,7 +364,10 @@ def main():
         r = st["dist"] * max(1, .92 * h / w)
         ojo = st["foco"] + r * np.array([math.sin(a) * math.cos(b), math.sin(b), math.cos(a) * math.cos(b)])
         D.dibujar(ctx.screen, (w, h), ojo, st["foco"])
-        rot.dibujar(st["nombre"], st["texto"], w, h, glfw.get_window_content_scale(win)[0])
+        if selector:
+            selector.dibujar(st["indice"], st["encima"], w, h, glfw.get_window_content_scale(win)[0])
+        else:
+            rot.dibujar(st["nombre"], st["texto"], w, h, glfw.get_window_content_scale(win)[0])
         bot.dibujar(st["anima"], st["encima"], w, h, glfw.get_window_content_scale(win)[0])
         glfw.swap_buffers(win)
     glfw.terminate()

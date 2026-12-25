@@ -28,14 +28,15 @@ DETALLES = {
     "pantalon": dict(bolsillos=_PAN), "short": dict(bolsillos=_PAN),
 }
 # qué hay que rehacer cuando cambia cada opción (lo que no aparece aquí obliga a cortar el patrón de nuevo)
-SOLO_TEXTURA = {"tela", "tela_puno", "colores", "estampado", "franjas", "graficos", "bolsillos", "textura", "pespunte", "fuerza_pliegues", "fuerza_relieve",
+SOLO_TEXTURA = {"tela", "tela_puno", "colores", "estampado", "franjas", "rayas_puno", "graficos", "bolsillos", "textura", "pespunte", "fuerza_pliegues", "fuerza_relieve",
                 "fuerza_sombra", "arrugas_finas", "num_botones", "bragueta", "pretina_elastica", "cuello_elastico", "nota"}
 SOLO_MALLA = {"ajuste", "despejar", "alinear", "cadena", "broches", "suavidad", "cordones", "cordon_largo", "tirador"}
 SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
-OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False, caida_interior=0.)
+OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False, caida_interior=0., solapas=False)
+OPCIONALES.update(vuelta_bajo=False, rayas_puno=None)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -150,6 +151,8 @@ def revisar(e, cambios):
     if n.get("tela") not in telas.TELAS:
         raise Fallo(f"Tela desconocida: {n.get('tela')}. Hay: {', '.join(telas.TELAS)}")
     if e["base"] != "rigido":
+        if n.get("vuelta_bajo") and not n.get("vista_interior"):
+            raise Fallo("Activa la vista interior para coser la vuelta del bajo")
         if n.get("vista_interior") and (not n.get("corte_amplio") or n["base"] != "pantalon" or n["largo_y"] >= -1.78):
             raise Fallo("La vista interior requiere un pantalón largo de corte amplio")
         if n.get("caida_interior") and (not n.get("vista_interior") or not 0 <= n["caida_interior"] <= .2):

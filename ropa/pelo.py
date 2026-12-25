@@ -25,7 +25,7 @@ def _secciones(sitio, semilla):
                     [.123, .122, -.020, .133, .126, -.002],
                     [.041, .025, -.012, .045, .030, -.004]]
     der = _GUIA * [-1, 1, 1, -1, 1, 1, -1, 1, 1]
-    t = np.linspace(-8, 8, 55)
+    t = np.linspace(-8, 8, 40)
     curva = CubicSpline(np.arange(-8, 9), np.vstack([der, izq[-2::-1]]))
     raiz, borde, normal = np.split(curva(t), 3, axis=1)
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
@@ -47,18 +47,55 @@ def _secciones(sitio, semilla):
     # pero comparte sus dos aristas con el envés, sin láminas sueltas.
     rng = np.random.default_rng(semilla)
     largo = np.linalg.norm(borde - raiz, axis=1)
-    volumen = np.minimum(.325, .42 * largo + .068)
-    raiz[:, 1] += .105
-    borde[:, 1] -= .039
-    mechon = (-1.) ** np.arange(len(t)) * rng.uniform(.010, .032, len(t))
+    volumen = np.minimum(.322, .37 * largo + .094)
+    raiz[:, 1] += .119
+    raiz += normal * .034
+    borde[:, 1] -= .023
+    mechon = (-1.) ** np.arange(len(t)) * rng.uniform(.020, .068, len(t))
     mechon *= np.minimum(1, largo / .48)
     u = np.array([0., .045, .245, .55, .83, 1., .77, .26])
-    h = np.array([0., .61, 1., .94, .56, .08, -.13, -.16])
+    h = np.array([0., .57, 1., .93, .53, .08, -.13, -.16])
     s = u + (mechon / largo)[:, None] * [0, 0, 0, .1, .34, 1, .18, 0]
     v = raiz[:, None] + (borde - raiz)[:, None] * s[..., None]
     v += normal[:, None] * (volumen[:, None] * h)[..., None]
     v[:, 5, 1] -= np.maximum(mechon, 0) * .56
     return v
+
+
+def _mechones(V, F, uv, FU, n, m, semilla):
+    """Levanta puntas en hileras escalonadas, sin hojas ni islas sueltas.
+
+    Cada punta subdivide una cara en tres. Su raíz conserva las aristas
+    originales, así que los mechones no se despegan al girar el hombro.
+    """
+    rng = np.random.default_rng(semilla + 14)
+    i, j = np.indices((n-1, m))
+    sel = (j >= 2) & (j <= 4) | ((j == 1) & (i % 4 == 0))
+    i, j = i[sel], j[sel]
+    ids = i*m + j
+    tri = V[F[ids]]
+    ab = tri[:, 1] - tri[:, 0]
+    ac = tri[:, 2] - tri[:, 0]
+    normal = np.cross(ab, ac)
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+    base = (tri[:, 0] + tri[:, 1]) / 2
+    eje = (V[i*m+j+1] + tri[:, 2]) / 2 - base
+    delta = rng.uniform(.015, .046, len(i)) * np.where(j == 4, 1.25, .68)
+    avance = rng.uniform(.68, 1.20, len(i)) * np.where(j == 4, 1.14, .66)
+    inclinacion = rng.uniform(-.14, .14, len(i))
+    punta = (base + eje * avance[:, None] + ab * inclinacion[:, None] + normal * delta[:, None])
+
+    def dividir(caras, inicio):
+        t = caras[ids]
+        centros = np.arange(len(t)) + inicio
+        nuevas = [np.c_[t[:, k], t[:, (k+1) % 3], centros] for k in range(3)]
+        return np.vstack([np.delete(caras, ids, axis=0), *nuevas]).astype(np.int32)
+
+    # Continuar la veta de la raíz en la punta para que no haga zigzag.
+    a, b, c = uv[FU[ids]].transpose(1, 0, 2)
+    centro_uv = (a + b) * .5 + (b-a)*inclinacion[:, None] + (c-b)*avance[:, None]
+    return (np.vstack([V, punta]), dividir(F, len(V)),
+            np.vstack([uv, centro_uv]), dividir(FU, len(uv)))
 
 
 def cuello(sitio=None, color="#c79adf", semilla=17):
@@ -89,7 +126,8 @@ def cuello(sitio=None, color="#c79adf", semilla=17):
         for fila, polo, lista in ((vs, n * m + k, F), (us, len(uv) - 1, FU)):
             tapa = np.stack([fila, np.roll(fila, -1), np.full(m, polo)], axis=1)
             lista.append(tapa[:, ::-1] if k else tapa)
-    return dict(V=V, F=np.vstack(F).astype(np.int32), uv=uv, FU=np.vstack(FU).astype(np.int32),
+    V, F, uv, FU = _mechones(V, np.vstack(F), uv, np.vstack(FU), n, m, semilla)
+    return dict(V=V, F=F, uv=uv, FU=FU,
                 caja=caja, ancla=v[n // 2, 0].copy(), pegado=True, clave="cuello", pelo=True,
                 color=color, semilla=semilla, rugosidad=.88, metal=0.)
 
@@ -110,12 +148,12 @@ def fibras(u, v, semilla):
     from .telas import ruido
     v = v / 1.1
     mechon = ruido(13*u, 2*v, semilla, 3)
-    x = u + .044 * np.sin(6*u + 3*v) + .023 * mechon + .006 * np.sin(50*u + 9*v)
-    fino = ruido(203*x, 10*v, semilla + 8, 2)
-    hebra = ruido(86*x, 5*v, semilla + 1, 3)
-    brillo = np.clip(.24 + .40 * mechon + .56 * hebra + .69 * fino, .35, 1.85)
+    x = u + .018 * np.sin(6*u + 3*v) + .012 * mechon + .003 * np.sin(50*u + 9*v)
+    fino = ruido(164*x, 8*v, semilla + 8, 2)
+    hebra = ruido(74*x, 4*v, semilla + 1, 3)
+    brillo = np.clip(.14 + .31 * mechon + .67 * hebra + .94 * fino, .33, 1.85)
     luz = np.interp(v, [0, .1, .21, .45, .7, .84, 1], [.42, .94, 1.18, 1., .84, .49, .36])
-    return brillo * luz, .002 * fino + .004 * hebra + .007 * mechon
+    return brillo * luz, .0012 * fino + .0022 * hebra + .0028 * mechon
 
 
 if __name__ == "__main__":

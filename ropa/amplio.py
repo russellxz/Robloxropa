@@ -29,7 +29,8 @@ def vista_interior(e, lado):
     z = np.array([-.507, -.265, 0., .265, .507])
     i, j = np.indices((len(alturas), len(z)))
     y = alturas[i]
-    x = np.array([-.108, -.108, -.108, .004, .004, .004, .004, .268])[i]
+    retorno = .068 if e.get("vuelta_bajo") else .268
+    x = np.array([-.108, -.108, -.108, .004, .004, .004, .004, retorno])[i]
     x += np.array([0., 0., 0., .09, .13, .14, .15, .13])[i] * (z[j]/z[-1])**4
     cara = np.stack([lado * x, y, z[j]], -1).reshape(-1, 3)
     doblez = np.zeros_like(cara).reshape(i.shape + (3,))
@@ -59,6 +60,39 @@ def vista_interior(e, lado):
     uv[:, 0] += .02
     return dict(V=abrir(V, w) if esta_abierta() else V, F=F, FU=F.copy(), uv=uv, caja=(np.ptp(z)+.04, np.ptp(y)+.34),
                 ancla=V[0], pesos=podar(w), clave="base", rugosidad=.82)
+
+
+def vuelta(e, lado):
+    """Puño interior con una boca para el pie y un retorno hasta el forro."""
+    from .cuerpo import PARTES
+    n = 12
+    # Centro, semianchos, altura y centro de profundidad de los cuatro aros.
+    # El pie queda libre. El borde interior sigue al tobillo en la flexión.
+    perfiles = np.array([[.656, .650, .598, .168, .00],
+                         [.623, .619, .604, -.063, .01],
+                         [.451, .444, .531, -.035, .045],
+                         [.474, .463, .554, .102, .034]])
+    i, j = np.indices((len(perfiles), n))
+    c, s = np.cos(j*2*np.pi/n), np.sin(j*2*np.pi/n)
+    r = (c**4+s**4)**(-.25)
+    cx, rx, rz, h, cz = perfiles.T[..., None]
+    y = e["largo_y"] + h - e.get("caida_interior", 0.) * _s(-c)
+    V = np.stack([lado * (cx + rx*c*r), y, cz + rz*s*r], -1).reshape(-1, 3)
+    W = _pesos(V, "pantalon", pierna=np.full(len(V), lado))
+    k = np.where(i >= 2, .44, 0.).ravel()
+    W *= 1 - k[:, None]
+    W[:, PARTES.index(("Left" if lado > 0 else "Right") + "Foot")] += k
+    a = np.arange(V.shape[0]).reshape(i.shape)
+    b, d = np.roll(a, -1, axis=1), np.roll(a, -1, axis=0)
+    f = np.stack([a,b,np.roll(d,-1,axis=1),d], -1).reshape(-1,4)
+    F = f[:, [[0,1,2],[0,2,3]]].reshape(-1,3).astype(np.int32)
+    x, y, z = V[F].transpose(1,0,2)
+    if np.sum(x * np.cross(y,z)) < 0:
+        F = F[:, ::-1]
+    radio = np.array([.444, .49, .203, .248])[i]
+    uv = np.c_[(.5 + c*radio).ravel(), (.5 + s*radio).ravel()]
+    return dict(V=abrir(V,W) if esta_abierta() else V, F=F, FU=F.copy(), uv=uv, caja=(1.,1.),
+                ancla=V[0], pesos=W, clave="base", rugosidad=.82)
 
 
 def _pierna(e, lado, t, y, u):

@@ -130,6 +130,9 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
     esp = b.get("simetrico", False)
     lados = (1, -1) if esp else (1,)
     x0 = L.xc
+    if b.get("desde_frente"):
+        x0 = L.cara[0]
+        y = b["y"] - L.dt
     for s in lados:
         x = x0 * s - b.get("x", 0)
         if t == "canguro":
@@ -154,6 +157,8 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
             u, w = x * np.cos(an) + y * np.sin(an), -x * np.sin(an) + y * np.cos(an)
             d = np.maximum(np.abs(u) - h / 2, np.abs(w) - .042)
             L.h += _s(.004, -.006, d) * .013
+            if b.get("color"):
+                L.mezcla(_s(.004, -.006, d), color(b["color"]))
             L.surco(d, .010, .010)
             L.surco(np.where(np.abs(u) < h / 2 - .02, w, 9), .007, .016)
             L.pespunte(d - .016, np.where(np.abs(w) > .04, u, w), hilo, d < .04)
@@ -193,10 +198,12 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
         if t == "cargo":
             fl = _poli(x, y, [(-a / 2 - .012, h + .03), (a / 2 + .012, h + .03), (a / 2 + .012, h - .13), (0, h - .17), (-a / 2 - .012, h - .13)])
             q = _s(.003, -.005, fl)
+            if b.get("tapa"):
+                L.tela(tela, color(b["tapa"]), q)
             L.h += q * .014
             L.sombra *= 1 - .45 * np.exp(-np.maximum(fl, 0) / .016) * (fl > 0)
             L.pespunte(fl + .016, x + y, hilo)
-            bo = np.hypot(x, y - h + .11) - .026
+            bo = np.hypot(np.abs(x) - b.get("separacion", 0.), y - h + .11) - .026
             L.h += _s(.004, -.004, bo) * .012
             L.mezcla(_s(.003, -.003, bo), metal)
             L.met = np.where(bo < 0, 1, L.met)
@@ -321,7 +328,30 @@ def _estampado(L, est, base):
     e = est.get("escala", .25)
     mz = lambda q, m, c: q * (1 - m[:, None]) + c * m[:, None]
     t, b = est["tipo"], .004
-    if t in ("rayas", "rayas_verticales"):
+    if t == "destellos":
+        q = mz(q, _s(est.get("degradado", .3), 0, L.vt), C[0])
+        for x, y, r in est.get("puntos", []):
+            u, v = np.abs(L.vf - x), np.abs(L.vt - y)
+            d = np.sqrt(u / r) + np.sqrt(v / (1.24*r))
+            m = _s(1.06, .94, d)
+            q = mz(q, m, C[-1])
+            L.sombra *= 1 - .22 * m * (1 - m)
+    elif t == "llamas":
+        # Motivo periódico. La línea central de cada llama oscila a dos escalas.
+        n = est.get("repeticiones", 8)
+        x = L.dl / np.maximum(L.dl + L.dr, 1e-8)
+        y = L.vt / est.get("altura", .54)
+        a = x * 2 * np.pi
+        fase = 2.5 * np.cos(2*a) + .6 * np.sin(3*a)
+        u = n*x + .29*np.sin(10*y+fase) + .115*np.sin(18*y+fase)
+        h = .82 + .16 * np.cos(2*a) + .1 * np.sin(5*a)
+        for i, c in enumerate(C):
+            k = i / max(len(C)-1, 1)
+            t_ = y / (h*(1.-.49*k))
+            d = np.abs((u+.5+.09*k*np.sin(11*y)) % 1 - .5)
+            w = (1-t_)*(.49-.26*k) * (1 + .32*np.sin(18*y + fase))
+            q = mz(q, _s(.014, -.014, d-w) * _s(.0, .14, y), c)
+    elif t in ("rayas", "rayas_verticales"):
         z = L.db if t == "rayas" else L.xc
         for i, c in enumerate(C):
             f = ((z / e + i * est.get("salto", .5 / max(len(C), 1))) % 1) * e
@@ -476,11 +506,18 @@ def hornear(S, cam, tam=1024):
             col[m], rug[m], met[m] = color(c.get(z["clave"]) or c["base"]) * (.90 + .2 * n)[:, None], z.get("rugosidad", .4), z.get("metal", 0.)
             if z.get("trenzado"):
                 col[m] *= (.72 + .28 * np.abs(np.sin((xx[m] + yy[m]) * .55)))[:, None]
-            if z.get("pelo"):
-                from .pelo import fibras
+            if z.get("pelo") or z.get("solapa"):
                 u, v = (xx[m] / R - a) / S.escala, (yy[m] / R - b) / S.escala
                 if g:
                     u, v = v, S.cajas[q][1] - u
+            if z.get("solapa"):
+                fase = np.abs((v / .035) % 1 - .5)
+                diente = _s(.48, .24, fase) * _s(.40, .32, u / z["caja"][0])
+                col[m] = col[m] * 1.23 * (1-diente[:, None]) + pon["metal"] * diente[:, None]
+                met[m], rug[m], H[m] = .50*diente, .82-.55*diente, .005*diente
+                buf[m, 11], ps[m] = 1., q
+            if z.get("pelo"):
+                from .pelo import fibras
                 tono, H[m] = fibras(u, v, z["semilla"])
                 col[m] = color(z["color"]) * tono[:, None]
                 buf[m, 11] = 1.
@@ -535,6 +572,19 @@ def componer(e, R, tam, escala, ps, pt, buf, tb, H, col, rug, met, som, hecho):
     return out
 
 
+def _referencia_franja(L, f):
+    borde = f.get("desde_borde", "bajo")
+    if borde == "costado":
+        return np.minimum(L.dl, L.dr)
+    if borde == "centro":
+        return np.abs(L.xc)
+    if f.get("relativa"):
+        ref = L.t if borde == "bajo" else 1 - L.t
+    else:
+        ref = L.db if borde == "bajo" else L.dt
+    return ref - f.get("pico", 0) * np.abs(L.xc)
+
+
 def _pintar(L, p, e, pon, apr):
     t = p.info["tipo"]
     hilo = pon["hilo"]
@@ -551,7 +601,7 @@ def _pintar(L, p, e, pon, apr):
     q = _estampado(L, est, base) if t != "cuello" or p.info.get("suelto") else np.broadcast_to(base, (len(L.x), 3)).copy()
     for f in e.get("franjas", []):                      # bloques de color con costura
         if t in f.get("donde", ["torso"]):
-            ref = L.db if f.get("desde_borde", "bajo") == "bajo" else L.dt
+            ref = _referencia_franja(L, f)
             m = _s(f["de"] - .003, f["de"] + .003, ref) * _s(f["a"] + .003, f["a"] - .003, ref)
             q = q * (1 - m[:, None]) + color(f["color"]) * m[:, None]
     L.tela(tela, q, giro=t == "cuello" and tela not in ("canale",))
@@ -561,7 +611,7 @@ def _pintar(L, p, e, pon, apr):
     L.h += (telas.ruido(L.x * 3, L.y * 3.5, L.s + 4, 3) - .5) * .022 * ac
     for f in e.get("franjas", []):
         if t in f.get("donde", ["torso"]) and f.get("costura", True):
-            ref = L.db if f.get("desde_borde", "bajo") == "bajo" else L.dt
+            ref = _referencia_franja(L, f)
             for z in (f["de"], f["a"]):
                 L.surco(ref - z)
                 L.pespunte(ref - z - .020, L.xc, hilo)
@@ -668,6 +718,12 @@ def _pintar(L, p, e, pon, apr):
                 L.surco(L.xc, .009, .013)
                 L.pespunte(np.abs(L.xc) - .022, L.y, hilo)
 
+    if (filas or t == "cuello") and e.get("rayas_puno"):
+        altura = L.t if t == "cuello" else L.v / filas
+        for de, a, tinta in e["rayas_puno"]:
+            m = _s(de-.012, de+.012, altura) * _s(a+.012, a-.012, altura)
+            L.mezcla(m, color(tinta) * L.trama[:, None])
+
     # cierres delanteros
     if t == "torso" and p.info["lado"] > 0 or (t == "cuello" and p.info["forma"] == "alto"):
         ci = e.get("cierre")
@@ -681,6 +737,10 @@ def _pintar(L, p, e, pon, apr):
                 zs = (L.xc - x0 - pendiente * dz) / np.sqrt(1 + pendiente**2 * (dz > 0))
                 z = np.abs(zs)
                 y = L.db + dz * (np.hypot(1, pendiente) - 1)
+                if e.get("solapas"):
+                    hueco = (L.xc > x0 - .265*dz) & (zs < .3*dz)
+                    L.sombra *= np.where(hueco, 1-.54*_s(.0,.12,dz), 1)
+                    z = np.where(dz > .035, 9., z)
             cinta = _s(.036, .032, z)
             L.h = L.h * (1 - cinta) - cinta * .010
             L.mezcla(cinta, pon["cierre"])
