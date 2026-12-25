@@ -278,7 +278,7 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
     else:                                   # empieza en el centro delantero y rodea por la izquierda del cuerpo
         m = nn // 2
         lazo = [*dl[m:], *es[::-1][1:-1], *dl[:m + 1]]
-        cerrado = tipo not in ("camisa", "solapa")
+        cerrado = tipo not in ("camisa", "solapa", "moto", "muesca")
     n = len(lazo) - 1
     P0 = np.array([pat.P[i] for i in lazo])
     cen = np.array([0, 0, -.05])
@@ -297,9 +297,15 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
         "capucha": [(.06, .05, .04), (.14, .09, .05), (.20, .07, .09), (.22, -.01, .10), (.20, -.08, .10), (.15, -.10, .085)],
     }
     DETRAS = {"capucha": [(.14, .07, .04), (.31, .15, .05), (.46, .13, .09), (.53, -.06, .12), (.47, -.32, .12), (.30, -.48, .09)]}
-    cam = np.array(DETRAS.get(tipo, H.get("camisa" if tipo == "solapa" else tipo)))
+    cam = None
     H["solapa"] = H["camisa"]
+    H["moto"] = [(.045, a * .5, .035), (.12, a, .035)]                          # tirilla abierta de cazadora
+    if tipo == "muesca":                                                        # solapa ancha que cae sobre el pecho y cuello detrás
+        b = e.get("solapa_ancho", .30)
+        H["muesca"] = [(.020, .030, .03), (.045, .015, .045), (.050, -.02, .050), (.045, -.05, .050)]
+        cam = np.array([(.045, a * .55, .03), (.085, a, .03), (.17, a * .55, .07), (.25, -a * .55, .08)])
     H = H[tipo]
+    cam = np.array(DETRAS.get(tipo, H)) if cam is None else cam
     K = len(H)
     G = np.empty((K + 1, n + 1), int)
     G[0] = lazo
@@ -313,11 +319,16 @@ def _cuello(pat, e, D, S, D2, ns, nn, nf):
             if tipo in ("camisa", "solapa") and j == K:
                 q = abs(2 * i / n - 1) ** 4         # puntas del cuello
                 p += rad[i] * .10 * q + [0, -.10 * q, 0]
+            if tipo == "muesca" and j >= 3:                                     # el pico de la solapa sube y sale; abajo muere en la cremallera
+                q = abs(2 * i / n - 1)                                           # 1 en la cremallera, baja hacia la nuca
+                k, fr = (j - 2) / 2, 1 - tras[i]
+                largo = b * (.18 + .95 * np.exp(-((q - .64) / .22) ** 2)) * _suave((1 - q) / .10)
+                p += np.array([np.sign(P0[i][0] or 1.) * .92, .10 * np.exp(-((q - .62) / .16) ** 2) - .16, 0]) * fr * k * largo
             G[j, i] = pat.punto(p, s, {'capucha': .006, 'cisne': .01, 'camisa': .015}.get(tipo, .02), zona=1)
     ev = np.ones(K) * (1.10 if tipo == "capucha" else 1.02)
     eu = np.linspace(1, 1.05, K + 1) if tipo == "capucha" else np.full(K + 1, .98)
     pat.panel("cuello", G, eu[:, None], ev[:, None], tipo="cuello", forma=tipo, cerrado=cerrado,
-              suelto=tipo in ("capucha", "camisa", "solapa", "cisne"))
+              suelto=tipo in ("capucha", "camisa", "solapa", "cisne", "muesca"))
 
 
 # ------------------------------------------------------------------ partes de abajo

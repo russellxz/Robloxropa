@@ -9,7 +9,7 @@ import time
 import numpy as np
 from PIL import Image
 
-from . import exporta, extras, jaula, malla, pose as poses, prendas, rigido, simul, solido, telas, textura, tipos, valida
+from . import conjuntos, exporta, extras, jaula, malla, pose as poses, prendas, rigido, simul, solido, telas, textura, tipos, valida
 from .avatar import avatar
 from .cuerpo import PARTES, RAIZ, cuerpo, cuerpo_base, postura_abierta
 from .enlace import Enlace
@@ -29,13 +29,14 @@ DETALLES = {
 }
 # qué hay que rehacer cuando cambia cada opción (lo que no aparece aquí obliga a cortar el patrón de nuevo)
 SOLO_TEXTURA = {"tela", "tela_puno", "colores", "estampado", "franjas", "graficos", "bolsillos", "textura", "pespunte", "fuerza_pliegues", "fuerza_relieve",
-                "fuerza_sombra", "arrugas_finas", "num_botones", "bragueta", "pretina_elastica", "cuello_elastico", "nota"}
-SOLO_MALLA = {"ajuste", "despejar", "alinear", "cadena", "broches", "suavidad", "cordones", "cordon_largo", "tirador"}
+                "fuerza_sombra", "arrugas_finas", "num_botones", "bragueta", "pretina_elastica", "cuello_elastico", "nota", "zonas", "puno_rayas", "tela_manga", "tela_cuello", "botones_presion", "mate"}
+SOLO_MALLA = {"ajuste", "despejar", "alinear", "cadena", "broches", "suavidad", "cordones", "cordon_largo", "tirador", "cargo", "lazo", "remaches", "broche_radio"}
 SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
-OPCIONALES.update(corte_amplio=False, hueco=.012, refuerzo_sisa=False, vista_interior=False, caida_interior=0.)
+OPCIONALES.update(corte_amplio=False, hueco=.012, zonas=None, puno_rayas=None, tela_manga=None, tela_cuello=None, botones_presion=False, mate=0., broche_radio=None, cargo=None, lazo=False, remaches=None, solapa_ancho=.30,
+                  refuerzo_sisa=False, vista_interior=False, caida_interior=0.)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -145,6 +146,9 @@ def revisar(e, cambios):
         if mal:
             raise Fallo(f"Opciones desconocidas: {', '.join(mal)}. Para {e['tipo']} hay: {', '.join(sorted(val - {'base', 'tipo'}))}")
     n = mezclar(copy.deepcopy(e), cambios)
+    for k in ("tela_manga", "tela_cuello"):
+        if n.get(k) and n[k] not in telas.TELAS:
+            raise Fallo(f"Tela desconocida: {n[k]}. Hay: {', '.join(telas.TELAS)}")
     if n["textura"] not in (256, 512, 1024, 2048):
         raise Fallo("textura debe ser 256, 512, 1024 o 2048 (máximo de Roblox)")
     if n.get("tela") not in telas.TELAS:
@@ -420,7 +424,29 @@ class Taller:
         self.actual = self.abiertas[nombre]
         return self.actual
 
-    def conjunto(self, nombres):
+    def guardar_conjunto(self, titulo, nombres):
+        """Lo deja como pestaña de la ventana."""
+        if not isinstance(titulo, str) or not 0 < len(titulo.strip()) <= 24:
+            raise Fallo("El título del conjunto debe tener entre 1 y 24 caracteres")
+        titulo = titulo.strip()
+        datos = self.conjunto(nombres, titulo)
+        conjuntos.guardar_vista(titulo, list(nombres), datos)
+        conjuntos.guardar_lista({**conjuntos.leer(), titulo: list(nombres)})
+        return datos
+
+    def rehacer_conjuntos(self, todos=False, primero=None):
+        """Vuelve a vestir los conjuntos cuya ropa o cuyo avatar ha cambiado; uno roto no detiene a los demás."""
+        C, hechos = conjuntos.leer(), []
+        for n in sorted(C if todos else conjuntos.pendientes(), key=lambda n: n != primero):
+            self.progreso(f"Vistiendo {n}…")
+            try:
+                conjuntos.guardar_vista(n, C[n], self.conjunto(C[n], n, avisar=False))
+                hechos.append(n)
+            except Exception as e:
+                self.progreso(f"{n}: {e}")
+        return hechos
+
+    def conjunto(self, nombres, titulo=None, avisar=True):
         """De dentro afuera. Comparte el cuerpo y conserva los pesos y mapas de cada capa."""
         if not isinstance(nombres, (tuple, list)) or not nombres:
             raise Fallo("Indica las prendas en orden, empezando por la interior")
@@ -446,8 +472,9 @@ class Taller:
             capa = dict(V=V, F=F, N=N, uv=uv, tan=tan, W=pesos_de(S, p.rigida)[S.de], **p.tex)
             datos.update({prefijo + k: v for k, v in capa.items()})
         datos.update(CV=cv, CF=C.F, piel=np.array(piel))
-        titulo = " + ".join(nombres)
-        self._aviso(titulo)("prenda", texto="Vista de conjunto", capas=len(nombres), **datos)
+        titulo = titulo or " + ".join(nombres)
+        if avisar:
+            self._aviso(titulo)("prenda", texto=" + ".join(nombres), capas=len(nombres), **datos)
         return datos
 
     def modificar(self, nombre, cambios):

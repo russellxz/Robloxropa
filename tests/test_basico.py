@@ -92,6 +92,25 @@ class Basico(unittest.TestCase):
         np.testing.assert_allclose(r[0], [1.6, -.9, 0], atol=.05)
         self.assertAlmostEqual(r[1, 1], -1.05 + avatar.BAJO[0], delta=.05)
 
+    def test_conjuntos(self):
+        """Una pestaña se guarda, se lee igual y deja de estar al día si cambia la prenda."""
+        from unittest import mock
+        from ropa import conjuntos as k
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / "A").mkdir()
+            (t / "A" / "diseño.json").write_text("{}", encoding="utf8")
+            with mock.patch.multiple(k, PRENDAS=t, LISTA=t / "conjuntos.json", VISTAS=t / "_vistas"):
+                self.assertEqual(k.leer(), {})
+                k.guardar_lista({"Uno": ["A"], "Dos ñ": ["A"]})
+                self.assertEqual(k.pendientes(), ["Uno", "Dos ñ"])
+                k.guardar_vista("Uno", ["A"], dict(V=np.ones((4, 3)), alb=np.full((2048, 2048, 3), 7, np.uint8)))
+                self.assertEqual(k.pendientes(), ["Dos ñ"])
+                c, m = k.cargar("Uno")
+                self.assertEqual((c["nombre"], m["V"].dtype, m["alb"].shape), ("Uno", np.float32, (1024, 1024, 3)))
+                (t / "A" / "diseño.json").write_text('{"x": 1}', encoding="utf8")
+                self.assertIn("Uno", k.pendientes())
+
     def test_plantilla(self):
         B = cuerpo()
         self.assertEqual(len(B.jaula["UV"]), 1709)

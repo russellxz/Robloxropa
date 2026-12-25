@@ -49,11 +49,20 @@ PRUEBA FINAL
 
 ---
 
-# ESTADO DEL PROYECTO (22 de diciembre de 2026)
+# ESTADO DEL PROYECTO (25 de diciembre de 2026)
 
 Añadido por la IA; lo de arriba son las instrucciones originales. Además: el MCP es **local**, también lo usa ChatGPT/Codex, y no se usan agentes sin permiso.
 
-## Hecho y comprobado en este equipo
+## Tres conjuntos Santo Vice (25 dic 2026) — LO ACTUAL
+- Pedido de la persona: Fuego, Varsity y Ocaso (chaqueta y pantalón cada uno), iguales a sus fotos y **con sus logotipos** (Santo Vice, Vice Club son suyos), una pestaña por conjunto en la ventana, y copias de su avatar en el mapa de prueba con la ropa puesta.
+- Se modelaron en una sesión en la nube, **sin su PC ni Studio**. Las seis pasan `validar` y el FBX se relee bien. Las prendas, `conjuntos.json` y `referencias/` van en un zip aparte (el repositorio es público): se descomprime en la raíz del proyecto.
+- **Falta, y solo se puede en su PC:**
+  1. Verlas sobre su avatar: se hicieron en el maniquí oficial. Con `avatar/medidas.json` las pestañas se visten solas; ahí hay que juzgar los dibujos (la espalda se estrecha en su cuerpo) y corregir.
+  2. Importar los seis FBX en su mapa de prueba, copiar su avatar («MiAvatar») y ejecutar `studio/probar_conjuntos.lua` (sin probar). Importar como modelo local; **antes de subir algo a Roblox, preguntar**.
+  3. Pasar `ValidateUGCAccessoryAsync` a las seis.
+- Puntos débiles: entre 16% y 29% de caras que se atraviesan (Roblox no publica el límite), las chaquetas dejan fuera de la jaula del 17% al 22% de los vértices, y la axila de la varsity se ve forzada con los brazos del todo en alto.
+
+## Hecho y comprobado en su equipo
 - Las 9 prendas y los 8 accesorios rígidos se generan; las prendas pasan el validador propio.
 - FBX: se escribe y se relee (17 huesos, pesos completos, jaulas idénticas a la plantilla en caras y UV, 4 texturas incrustadas).
 - Servidor MCP probado con un cliente real; `claude mcp list` lo da por conectado. En Codex está en `~/.codex/config.toml` (copia previa: `config.toml.copia-robloxropa`), sin probar todavía dentro de ChatGPT.
@@ -87,6 +96,6 @@ Añadido por la IA; lo de arriba son las instrucciones originales. Además: el M
 - En cuerpos estrechos los dibujos de la espalda se estrechan con la tela.
 
 ## Mapa del código (`ropa/`)
-cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · avatar (maniquí de la persona) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
+cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · zonas (bloques, vivos, acolchados, bolsillo cargo, lazo) · dibujos y calco (logotipos desde fotos) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · avatar (maniquí de la persona) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · conjuntos y vestir (pestañas de la ventana) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
 
 Entorno: `~/.robloxropa/venv` (fuera de OneDrive). Reinstalar: `python instalar.py`. Pruebas: `python -m unittest discover tests`.

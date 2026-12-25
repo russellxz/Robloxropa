@@ -138,5 +138,5 @@ def coordenadas(X, N, base, usar=True, dos=True):
     if usar and hay(base):
         V = vista(X, base)
     else:
-        V = np.stack([X[:, 0], X[:, 1], np.where(N[:, 2] >= 0, 1., -1.)], 1)
+        V = np.stack([X[:, 0], X[:, 1], np.clip(N[:, 2] * 2.2, -1, 1)], 1)
     return desplegar(V, dos)

@@ -157,5 +157,25 @@ def saten(x, y, s):
     return n * .0025 + f * .0004, .98 + .05 * (f - .5), .47 + .08 * (n - .5)
 
 
-TELAS = dict(felpa=felpa, canale=canale, mezclilla=mezclilla, vaquero=vaquero, punto=punto, trenzas=trenzas, nailon=nailon, cuero=cuero,
+def peluche(x, y, s):
+    """Pelo largo peinado hacia abajo, en mechones."""
+    b = ruido(x * 7, y * 5, s + 9, 2) - .5
+    u = x + .05 * b
+    q = y * 5.5 + 2.2 * ruido(x * 13, y * 2.5, s + 5, 2)
+    f = q - np.floor(q)                                  # cada mechón nace hundido y acaba en punta
+    m, h, p = ruido(u * 20, y * 4.5, s, 2), ruido(u * 60, y * 9, s + 1, 2), ruido(u * 130, y * 17, s + 2, 2)
+    r = .34 * m + .36 * h + .30 * p
+    return r * .026 + f * .008, .74 + .46 * r + .10 * f + .14 * (p - .5), .95 + 0 * r
+
+
+def napa(x, y, s):
+    """Cuero fino y mate, de grano pequeño."""
+    c = np.clip(celdas(x * 52, y * 52, s) * 2.2, 0, 1)
+    n = ruido(x * 3.2, y * 3.6, s + 2, 4)
+    f = ruido(x * 26, y * 26, s + 5, 3)
+    r = (1 - np.abs(ruido(x * 4, y * 9, s + 7, 3) - .5) * 2) ** 14
+    return c * .0009 + f * .0016 - r * .0022, .93 + .05 * c + .16 * (n - .5) + .06 * (f - .5) - .06 * r, .50 - .05 * c + .16 * (n - .5) + .08 * (f - .5)
+
+
+TELAS = dict(peluche=peluche, napa=napa, felpa=felpa, canale=canale, mezclilla=mezclilla, vaquero=vaquero, punto=punto, trenzas=trenzas, nailon=nailon, cuero=cuero,
              popelina=popelina, pana=pana, lana=lana, saten=saten)

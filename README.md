@@ -16,6 +16,10 @@ Crea el entorno en `~/.robloxropa`, descarga las plantillas oficiales de Roblox,
 
 Otros clientes MCP (stdio): `~/.robloxropa/venv/Scripts/python.exe <carpeta>/iniciar_mcp.py`. Sin MCP: `python -m ropa ayuda`.
 
+## Ventana
+
+Arrastra para girar, rueda para acercar. Abajo hay una pestaña por conjunto guardado (también con las teclas ← → o 1, 2, 3) y los botones de animación. Si cambia la ropa o el avatar, la pestaña se vuelve a vestir sola. Desde consola: `python -m ropa pestana "Título" Pantalon Chaqueta`.
+
 ## Usar
 
 Pídele a la IA una prenda. Las terminadas quedan en `prendas/<nombre>/` (FBX, PNG, capturas y validación). Esa carpeta, las plantillas y las claves no se suben al repositorio.

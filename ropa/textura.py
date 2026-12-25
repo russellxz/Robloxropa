@@ -3,7 +3,7 @@ import numba as nb
 import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 
-from . import calibra, dibujos, telas
+from . import calibra, dibujos, telas, zonas
 from .gl import normales
 from .malla import suavizar
 
@@ -155,7 +155,20 @@ def _aplicar_bolsillo(L, b, hilo, tela, base, metal):
             d = np.maximum(np.abs(u) - h / 2, np.abs(w) - .042)
             L.h += _s(.004, -.006, d) * .013
             L.surco(d, .010, .010)
-            L.surco(np.where(np.abs(u) < h / 2 - .02, w, 9), .007, .016)
+            if b.get("color"):
+                L.mezcla(_s(.003, -.003, d), color(b["color"]))
+            if b.get("cremallera"):
+                k = _s(.012, .009, np.abs(w)) * _s(h / 2 - .008, h / 2 - .014, np.abs(u))
+                k2 = k * (.45 + .55 * (((u / .022) % 1) < .55))
+                L.mezcla(k, metal * (.45 + .55 * k2[:, None]))
+                L.h += k2 * .010
+                L.met, L.rug = np.maximum(L.met, k), np.where(k > .5, .3, L.rug)
+                ti = _s(.004, -.004, np.maximum(np.abs(u - h / 2 + .030) - .030, np.abs(w) - .016))
+                L.mezcla(ti, metal)
+                L.h += ti * .014
+                L.met, L.rug = np.maximum(L.met, ti), np.where(ti > .5, .28, L.rug)
+            else:
+                L.surco(np.where(np.abs(u) < h / 2 - .02, w, 9), .007, .016)
             L.pespunte(d - .016, np.where(np.abs(w) > .04, u, w), hilo, d < .04)
             continue
         if t == "vaquero":                   # boca curva: del borde de la pretina a la costura lateral
@@ -249,7 +262,7 @@ def _dibujo(L, g):
     """Figura o imagen colocada sobre la tela.  cara: frente, detras o panel (centro del panel); y en studs desde abajo o yt de 0 a 1."""
     R = dibujos.figura(g)
     alto_t = float(np.median(L.db + L.dt))
-    X = L.xc if g.get("cara", "panel") == "panel" else L.cara[g["cara"] == "detras"]
+    X = L.xc * getattr(L, "signo", 1) if g.get("cara", "panel") == "panel" else L.cara[g["cara"] == "detras"]
     x = X - g.get("x", 0.)
     y = (L.t - g["yt"]) * alto_t if "yt" in g else L.db - g.get("y", alto_t * .5)
     if g.get("vista"):                                   # x, y, ancho y alto en fracciones del alto de la prenda, tal como se ve puesta
@@ -262,10 +275,17 @@ def _dibujo(L, g):
     q = dibujos.poner(R, 1 - u if g.get("espejo") else u, v)
     m = q[:, 3] * g.get("opacidad", 1.)
     if g.get("vista"):                                   # rodea el costado un poco, sin salir por la otra cara
-        m = m * _s(-.97, -.85, L.vc * (-1 if g.get("cara") == "detras" else 1))
+        m = m * _s(.02, .28, L.vc * (-1 if g.get("cara") == "detras" else 1))
     if g.get("gastado"):
         m = m * (1 - g["gastado"] * _s(.30, .10, telas.ruido(L.x * 38 + 9, L.y * 38 + 9, 77, 3)))
     c = np.broadcast_to(color(g["color"]), (len(m), 3)) if g.get("color") else q[:, :3]
+    if g.get("neon"):                                    # tubo encendido: sin sombra de tela y con halo alrededor
+        L.mezcla(np.clip(dibujos.poner(dibujos.halo(R), 1 - u if g.get("espejo") else u, v)[:, 3], 0, 1) * .55, color(g["neon"]))
+        L.mezcla(m, c)
+        L.h += m * .010
+        L.rug = L.rug * (1 - m) + .35 * m
+        L.sombra = L.sombra * (1 - m) + m
+        return
     if g.get("bordado"):                                 # hilo en relieve con puntadas en diagonal
         z = .5 + .5 * np.sin((L.x * .8 + L.y) * 2 * np.pi / .017)
         c = c * (.86 + .16 * z)[:, None]
@@ -447,7 +467,7 @@ def hornear(S, cam, tam=1024):
     H, col = np.zeros((R, R), np.float32), np.zeros((R, R, 3), np.float32)
     rug, met, som = np.full((R, R), .9, np.float32), np.zeros((R, R), np.float32), np.ones((R, R), np.float32)
     c = e["colores"]
-    pon = {n_: color(c.get(n_, c["base"])) for n_ in ("base", "puno", "manga", "cuello", "forro", "hilo", "espalda", "metal", "cierre")}
+    pon = {n_: color(c.get(n_) or c["base"]) for n_ in ("base", "puno", "manga", "cuello", "forro", "hilo", "espalda", "metal", "cierre", "puno_manga")}
     for q, p in enumerate(pat.paneles):
         m = ps == q
         if not m.any():
@@ -457,6 +477,7 @@ def hornear(S, cam, tam=1024):
             W2 = (L.dl + L.dr) / 2
             L.xc = np.clip(L.nf if p.info["lado"] > 0 else L.nb, -1, 1) * W2
             L.dl, L.dr = W2 + L.xc, W2 - L.xc
+        L.signo = -p.info["lado"] if p.info["tipo"] == "manga" else 1        # en las mangas, x crece hacia delante en las dos
         _pintar(L, p, e, pon, buf[m][:, 13])
         H[m], col[m], rug[m], met[m], som[m] = L.h, L.col, L.rug, L.met, L.sombra
     # forro y extras
@@ -476,6 +497,13 @@ def hornear(S, cam, tam=1024):
             col[m], rug[m], met[m] = color(c.get(z["clave"]) or c["base"]) * (.90 + .2 * n)[:, None], z.get("rugosidad", .4), z.get("metal", 0.)
             if z.get("trenzado"):
                 col[m] *= (.72 + .28 * np.abs(np.sin((xx[m] + yy[m]) * .55)))[:, None]
+            if z.get("pinta"):
+                u, v = (xx[m] / R - a) / S.escala, (yy[m] / R - b) / S.escala
+                if g:
+                    u, v = v, S.cajas[q][1] - u
+                col[m], rug[m], met[m], H[m], som[m] = zonas.pintar_pieza(z, u, v, e, pon, q)
+                buf[m, 11] = 1.
+                ps[m] = q
             if z.get("pelo"):
                 from .pelo import fibras
                 u, v = (xx[m] / R - a) / S.escala, (yy[m] / R - b) / S.escala
@@ -554,6 +582,10 @@ def _pintar(L, p, e, pon, apr):
             ref = L.db if f.get("desde_borde", "bajo") == "bajo" else L.dt
             m = _s(f["de"] - .003, f["de"] + .003, ref) * _s(f["a"] + .003, f["a"] - .003, ref)
             q = q * (1 - m[:, None]) + color(f["color"]) * m[:, None]
+    if t == "manga":
+        tela = e.get("tela_manga") or tela
+    elif t == "cuello":
+        tela = e.get("tela_cuello") or tela
     L.tela(tela, q, giro=t == "cuello" and tela not in ("canale",))
     ac = e.get("arrugas_finas", 1.) * (.35 if tela == "saten" else 1.)
     r = np.abs(telas.ruido(L.x * 4.5, L.y * 13, L.s + 3, 3) - .5) * 2         # arrugas finas donde la tela se comprime
@@ -565,6 +597,7 @@ def _pintar(L, p, e, pon, apr):
             for z in (f["de"], f["a"]):
                 L.surco(ref - z)
                 L.pespunte(ref - z - .020, L.xc, hilo)
+    zonas.pintar(L, p, e, pon, False)
     for g in e.get("graficos", []):
         if t in g.get("donde", ["torso"]) and g.get("lado", 1) in (0, p.info.get("lado", 1)):
             _grafico(L, g, float(L.db.max()) * .62)
@@ -578,7 +611,9 @@ def _pintar(L, p, e, pon, apr):
     filas = p.info.get("puno", 0) if t in ("manga", "pierna") else (2 if t == "torso" and e.get("puno_bajo", 0) > 0 else 0)
     if filas:
         m = _s(filas + .04, filas - .04, L.v)
-        L.tela(ct, pon["puno"], m)
+        L.tela(ct, pon["puno_manga" if t == "manga" and e["colores"].get("puno_manga") else "puno"], m)
+        if t != "pierna":
+            zonas.rayas(L, L.v / filas, e.get("puno_rayas"), m)
         L.surco((L.v - filas) * .07, .011, .016)
         L.fruncido(np.maximum(L.v - filas, 0) * .1, L.x, (L.v > filas) * 1., .010)
         if cos:
@@ -657,6 +692,7 @@ def _pintar(L, p, e, pon, apr):
         fo = p.info["forma"]
         if fo in ("redondo", "pico") or (fo in ("alto", "cisne") and e.get("cuello_elastico", True)):
             L.tela(ct, pon["cuello"], np.ones(len(L.x)))
+            zonas.rayas(L, L.t, e.get("puno_rayas"), 1.)
             L.surco(L.db, .010, .012)
         else:
             L.surco(L.db, .010, .012)
@@ -707,7 +743,15 @@ def _pintar(L, p, e, pon, apr):
                 k = _s(.036, .032, r)
                 L.sombra *= 1 - .5 * np.exp(-np.maximum(r - .034, 0) / .010) * (r > .034)
                 L.h = L.h * (1 - k) + k * (.022 - .006 * _s(.024, .018, r))
+                if e.get("botones_presion"):
+                    L.mezcla(k, pon["metal"])
+                    L.h += k * .012 * np.sqrt(np.maximum(1 - (r / .036) ** 2, 0))
+                    L.met, L.rug = np.maximum(L.met, k), np.where(k > .5, .28, L.rug)
+                    continue
                 ag = np.minimum.reduce([np.hypot(L.xc - a, L.db - y0 - b) for a in (-.008, .008) for b in (-.008, .008)])
                 L.mezcla(k, color(e["colores"].get("boton", "#e9e4d8")))
                 L.mezcla(_s(.0055, .0035, ag) * k, np.array([.15, .13, .12]))
                 L.rug = np.where(k > .5, .30, L.rug)
+    zonas.pintar(L, p, e, pon, True)
+    if e.get("mate"):
+        L.rug = np.where(L.met > .4, L.rug, L.rug + (1 - L.rug) * e["mate"])

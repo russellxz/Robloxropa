@@ -5,7 +5,7 @@ GENERAL = """# Robloxropa: ropa 3D en capas y accesorios rígidos para Roblox
 
 Flujo: `crear_prenda` → mirar la imagen → `modificar_prenda` las veces que haga falta → `capturar` de cerca → `validar` → `exportar` → probar en Roblox Studio.
 Medidas en studs (la persona mide 5). Y es arriba, el frente mira a +Z. El centro del pecho está en y≈0.75, la cintura en y≈0, los tobillos en y≈-2.0.
-Los diseños deben ser originales: sin marcas, logotipos, nombres de marcas ni imitaciones de prendas conocidas; tampoco texto.
+Los diseños deben ser originales: sin marcas, logotipos ni imitaciones de prendas conocidas. La única excepción son los logotipos propios de la persona, cuando ella los pide.
 
 Prendas en capas: {t}
 Accesorios rígidos: {r}
@@ -18,6 +18,7 @@ Consejos de estilo:
 - Más holgada: `holgura`, `holgura_bajo`, `holgura_manga`. Recta y corta (boxy): `bajo` más alto y `hombro` caído.
 - `suavidad` alisa los pliegues grandes de la malla (2 normal, 4 muy liso); `fuerza_pliegues`, `fuerza_relieve` y `arrugas_finas` controlan el mapa de normales.
 - Combina 2 o 3 colores: `colores` base/puno/manga/cuello/espalda/forro/hilo/metal/cierre/cordon/boton en '#rrggbb'.
+- Conjuntos: `guardar_conjunto` los viste juntos y los deja como pestaña de la ventana, para que la persona cambie de diseño y lo pruebe con las animaciones.
 - Mira siempre también la espalda, los lados y un primer plano antes de exportar, y dobla la prenda: `capturar` con pose="brazos_en_cruz", "correr" o "sentado".
 - La prenda se corta y se exporta siempre con la plantilla oficial, pero las capturas y la ventana la enseñan sobre el avatar de la persona, que es el que manda para juzgarla. Con sobre="clasico" se ve en el maniquí oficial. Lo que haya en el centro de la espalda se estrecha mucho en ese avatar: evita dibujos centrados pequeños atrás o hazlos anchos."""
 
@@ -50,6 +51,12 @@ TEXTURAS = """# Texturas (cambiarlas no repite la simulación)
   (y se mide desde el borde inferior; tam es el radio en studs)
 - bolsillos: [{{"tipo": canguro|parche|cargo|trasero|ribete|vaquero, "x", "y", "ancho", "alto", "simetrico", "lado": 1|-1, "donde": ["torso"], "color"}}]. En pantalones donde=["cadera"] o ["pierna"] (cargo).
   Una lista reemplaza a la anterior entera.
+- zonas: bloques de color cosidos, vivos, acolchados y tiras. Lista de {{"donde": ["torso"|"manga"|"cadera"|"pierna"|"falda"], "lado": 1 delante | -1 detrás | 0 los dos, "color", y una forma}}:
+  "poli": [[x, t], ...] (x de -1 a 1 de costura a costura, t de 0 abajo a 1 arriba) · "tira": [a, b] (studs desde el centro, a lo largo) · "costado": [a, b] (desde la costura lateral) · "banda": [a, b] (desde el bajo; "desde": "alto")
+  y además vivo (color del cordoncillo), acolchado {{"paso", "eje": x|y}}, relieve, metal, t: [de, a], encima (sobre los puños)
+- puno_rayas: [[de, a, "#.."], ...] rayas del canalé (0 a 1) · tela_manga, tela_cuello · botones_presion (true/false) · mate (0-1, quita brillo) · colores.puno_manga
+- graficos con "tipo": "imagen" y "archivo" (PNG con transparencia, ruta dentro del proyecto; `python -m ropa.calco` recorta uno de una foto propia) y "neon": "#.." (tubo encendido)
+- piezas con volumen: cargo (bolsillo con solapa), lazo (cordón de la cintura), remaches, broche_radio
 - pespunte (true/false), fuerza_pliegues, fuerza_relieve, fuerza_sombra, arrugas_finas: 0 a 2
 - textura: 256, 512, 1024 (recomendado) o 2048"""
 

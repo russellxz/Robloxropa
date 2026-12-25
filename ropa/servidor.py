@@ -198,6 +198,16 @@ async def abrir_ventana(ctx: Context, nombre: str | None = None, prendas: list[s
     return await _hacer(ctx, f)
 
 
+@mcp.tool()
+async def guardar_conjunto(ctx: Context, titulo: str, prendas: list[str]) -> str:
+    """Guarda un conjunto (prendas de dentro afuera, p. ej. ["PantalonX", "ChaquetaX"]) como pestaña de la ventana, para que la persona cambie de diseño y lo pruebe con las animaciones."""
+    def f(T):
+        T.guardar_conjunto(titulo, prendas)
+        from . import conjuntos
+        return "Pestañas de la ventana: " + ", ".join(conjuntos.leer())
+    return await _hacer(ctx, f)
+
+
 def main():
     mcp.run("stdio")
 

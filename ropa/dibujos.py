@@ -60,7 +60,7 @@ def _hoja(d, C, largo, rng, abre=.9, grosor=9, n=30, un_lado=0., ini=.06):
 
 
 @lru_cache(8)
-def palma(semilla=1, inclina=.16):
+def palma(semilla=1, inclina=.16, grueso=1., foliolos=26):
     """Palmera de silueta: tronco curvo y copa de hojas arqueadas."""
     rng = np.random.default_rng(semilla)
     im, d = _lienzo()
@@ -74,7 +74,7 @@ def palma(semilla=1, inclina=.16):
         v = np.array([np.cos(a), -np.sin(a)])
         fin = copa + v * l * np.array([1, .92]) + np.array([0, l * (.42 if np.sin(a) < .9 else .15)])
         me = copa + v * l * .62 + np.array([0, -l * .20])
-        _hoja(d, _bezier([copa, me, fin]), l * .27, rng, 1.0, e * .0062, 26)
+        _hoja(d, _bezier([copa, me, fin]), l * (.27 if grueso == 1 else .24), rng, 1.0 if grueso == 1 else .82, e * .0062 * grueso, foliolos)
     return _tinta(_alfa(im))
 
 
@@ -132,12 +132,36 @@ def imagen(archivo, _fecha=0):
     return np.asarray(im, np.float32) / 255
 
 
-FIGURAS = {"palma": palma, "rama": rama, "sol": sol, "triangulo_rayas": triangulo_rayas}
+def halo(R):
+    """Resplandor alrededor de un dibujo de neón."""
+    k = id(R)
+    if k not in _halos:
+        from scipy.ndimage import gaussian_filter
+        s = max(R.shape[:2]) * .03
+        a = gaussian_filter(R[..., 3], s, mode="constant")
+        _halos.clear()
+        _halos[k] = np.dstack([R[..., :3], np.clip(a * 1.5, 0, 1)]).astype(np.float32)
+    return _halos[k]
+
+
+_halos = {}
+
+
+@lru_cache(4)
+def estrella(fino=.30):
+    """Destello de cuatro puntas, más largo que ancho."""
+    y, x = np.mgrid[0:N, 0:N] / (N - 1) * 2 - 1
+    f = (np.abs(x) / .66 + 1e-9) ** .46 + (np.abs(y) / .99 + 1e-9) ** .46
+    return _tinta(np.clip((1 - f) * N / 18, 0, 1).astype(np.float32))
+
+
+FIGURAS = {"estrella": estrella, "palma": palma, "rama": rama, "sol": sol, "triangulo_rayas": triangulo_rayas}
 
 
 def figura(g):
     if g["tipo"] == "imagen":
-        f = Path(g["archivo"])
+        from .cuerpo import RAIZ
+        f = RAIZ / Path(g["archivo"])                    # las rutas sueltas se cuentan desde la carpeta del programa
         return imagen(str(f), f.stat().st_mtime)
     kw = {k: tuple(v) if isinstance(v, list) else v for k, v in g.get("forma", {}).items()}
     return FIGURAS[g["tipo"]](**kw)

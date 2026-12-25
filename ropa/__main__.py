@@ -1,5 +1,7 @@
 """Uso sin MCP:  python -m ropa crear Nombre sudadera '{"holgura":0.2}'
-python -m ropa conjunto Interior Exterior  (también modificar, capturar, validar, exportar, lista, ayuda)"""
+python -m ropa conjunto Interior Exterior
+python -m ropa pestana "Título" Interior Exterior   (la añade a la ventana) · python -m ropa pestanas (rehace las que hayan cambiado)
+(también modificar, capturar, validar, exportar, lista, ayuda)"""
 import json
 import sys
 
@@ -21,6 +23,13 @@ def main(a):
             T.enlace.enviar(dict(que="mostrar"))
             if not T.enlace.esperar():
                 raise Fallo("No se pudo enviar el conjunto a la ventana")
+            return
+        if a[0] == "pestana":
+            T.guardar_conjunto(a[1], a[2:])
+            T.enlace.esperar()
+            return
+        if a[0] == "pestanas":
+            print("Rehechas:", ", ".join(T.rehacer_conjuntos("todas" in a[1:])) or "ninguna, estaban al día")
             return
         if a[0] == "crear":
             print(T.crear(a[1], a[2], js(3))[1])

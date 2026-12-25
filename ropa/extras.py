@@ -242,6 +242,17 @@ def crear(e, pat, alta, x):
         out.append(dict(c, clave="metal", metal=1., rugosidad=.30, ancla=P))
         c = caja(P + z * .022 - y * .075, (np.cross(y, z), y, z), (.034, .115, .013))
         out.append(dict(c, clave="metal", metal=1., rugosidad=.34, ancla=P))
+    for g in e.get("cargo") or []:
+        from .zonas import cargo
+        out += [z for l in ("pierna_d", "pierna_i") if l in nombres for z in cargo(S, l, g)]
+    if e.get("lazo") and "delantero" in nombres:
+        from .zonas import lazo
+        out += lazo(S, e, e["lazo"] if isinstance(e["lazo"], dict) else {})
+    for g in e.get("remaches") or []:                    # broches metálicos con volumen: x e y como en los bolsillos
+        for s in ((1, -1) if g.get("simetrico") else (1,)):
+            if g["panel"] in nombres:
+                P, n = S(g["panel"], g["x"] * s, g["y"], g.get("desde") == "alto")
+                out.append(dict(domo(P + n * g.get("sale", .012), n, g.get("radio", .034), lados=8), ancla=P, **METAL))
     if e.get("cordones") and "delantero" in nombres:
         for s in (-1, 1):
             C, largo = [], e.get("cordon_largo", .55)
@@ -258,8 +269,8 @@ def crear(e, pat, alta, x):
         acabado = dict(METAL, metal=.52) if e.get("corte_amplio") else METAL
         for x_, y_ in ((-.115, .42), (-.150, 1.30)):
             P, n = S("delantero", x_, y_ * e["pretina"], True)
-            radio = .062 if e.get("corte_amplio") else .036
-            out.append(dict(domo(P + n * (.043 if e.get("corte_amplio") else .016), n, radio), ancla=P, **acabado))
+            radio = e.get("broche_radio") or (.062 if e.get("corte_amplio") else .036)
+            out.append(dict(domo(P + n * (.030 + .2 * radio if e.get("corte_amplio") else .016), n, radio, lados=10), ancla=P, **acabado))
     if e.get("cadena") and "delantero" in nombres:
         g = e["cadena"] if isinstance(e["cadena"], dict) else {}
         x0, x1, y0, y1, comba = (g.get(k, v) for k, v in dict(x0=.20, x1=.56, y0=e["pretina"], y1=.24, comba=.20).items())
@@ -276,6 +287,12 @@ def crear(e, pat, alta, x):
         out.append(dict(cadena(C, N, .050*escala, .0085*escala, .060*escala), pegado=True, ancla=C[0], **acabado))
         i = int(g.get("colgante", .72) * 39)
         c = C[i] + [0, -.035*escala, 0] + N[i] * g.get("saliente", .008)
+        if g.get("libre", True):                                 # cuelga a plomo, por delante de los pliegues de debajo
+            G = np.vstack([S("delantero", x_, y_, True)[0] for x_ in np.linspace(-.62, .62, 26) for y_ in np.linspace(.10, .62, 14)])
+            cerca = G[(np.abs(G[:, 0] - c[0]) < .16 * escala) & (G[:, 1] < c[1] + .05) & (G[:, 1] > c[1] - .24 * escala)]
+            if len(cerca):
+                c[2] = max(c[2], cerca[:, 2].max() + .045)
+            N[i] = [N[i][0] * .4, 0, 1]
         dije = triangulo(c, [0, -1, 0], N[i], .150*escala, .0125*escala, g.get("alto_triangulo", .92))
         out.append(dict(dije, ancla=C[i], pegado=e.get("corte_amplio", False), **acabado))
     return out

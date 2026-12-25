@@ -2,7 +2,9 @@
 import json
 import math
 import queue
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -14,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .avatar import avatar
 from .cuerpo import RAIZ, cuerpo
+from . import conjuntos
 from .enlace import PUERTO, recibir
 from .gl import Dibujante
 from .pose import ANIMACIONES, de_animacion
@@ -21,6 +24,9 @@ from .pose import ANIMACIONES, de_animacion
 ESTADO = RAIZ / ".estado"
 VS = "#version 330\nuniform vec4 r;in vec2 p;out vec2 q;void main(){q=p;gl_Position=vec4(r.xy+p*r.zw,0,1);}"
 FS = "#version 330\nuniform sampler2D t;in vec2 q;out vec4 s;void main(){s=texture(t,vec2(q.x,1.-q.y));}"
+
+
+TAN = math.tan(math.radians(14))                       # medio campo de visión de Dibujante.dibujar
 
 
 class Rotulo:
@@ -32,10 +38,7 @@ class Rotulo:
     def dibujar(self, nombre, texto, w, h, esc):
         if (nombre, texto, esc) != self.clave:
             self.clave = nombre, texto, esc
-            try:
-                f1, f2 = (ImageFont.truetype(n, int(s * esc)) for n, s in (("seguisb.ttf", 20), ("segoeui.ttf", 14)))
-            except OSError:
-                f1 = f2 = ImageFont.load_default()
+            f1, f2 = (_letra(n, int(s * esc)) for n, s in (("seguisb.ttf", 20), ("segoeui.ttf", 14)))
             im = Image.new("RGBA", (int(620 * esc), int(64 * esc)), (0, 0, 0, 0))
             d = ImageDraw.Draw(im)
             d.text((0, 0), nombre, font=f1, fill=(38, 40, 48, 255))
@@ -54,21 +57,26 @@ class Rotulo:
         self.ctx.disable(moderngl.BLEND)
 
 
-class Botones:
-    """Fila de botones de animación en la parte de abajo."""
+def _letra(archivo, tam):
+    try:
+        return ImageFont.truetype(archivo, tam)
+    except OSError:
+        return ImageFont.load_default(tam)
 
-    def __init__(self, ctx):
+
+class Botones:
+    """Fila de botones en la parte de abajo (margen: píxeles que deja libres hasta el borde)."""
+
+    def __init__(self, ctx, opciones):
+        self.opciones, self.margen, self.alto = dict(opciones), 0, 0
         self.ctx, self.pr, self.clave, self.t, self.cajas = ctx, ctx.program(VS, FS), None, None, []
         self.va = ctx.vertex_array(self.pr, [(ctx.buffer(np.array([0, 0, 1, 0, 0, 1, 1, 1], "f4").tobytes()), "2f", "p")])
 
     def _pintar(self, activa, encima, w, esc):
-        try:
-            f = ImageFont.truetype("seguisb.ttf", int(14 * esc))
-        except OSError:
-            f = ImageFont.load_default()
+        f = _letra("seguisb.ttf", int(14 * esc))
         al, pa, se = int(34 * esc), int(14 * esc), int(8 * esc)
         filas, x = [[]], 0
-        for k, (r, _) in ANIMACIONES.items():           # si no caben en una fila, pasan a la siguiente
+        for k, r in self.opciones.items():              # si no caben en una fila, pasan a la siguiente
             a = int(f.getlength(r)) + 2 * pa
             if x + a > w - 2 * pa and filas[-1]:
                 filas.append([])
@@ -91,15 +99,18 @@ class Botones:
 
     def en(self, x, y, h):
         """Botón que hay en el punto (x, y) de la ventana, en píxeles."""
-        y -= h - getattr(self, "alto", 0)
+        y -= h - self.alto - self.margen
         return next((k for k, a, b, c, d in self.cajas if a <= x <= c and b <= y <= d), None)
 
     def dibujar(self, activa, encima, w, h, esc):
-        if (activa, encima, w, esc) != self.clave:
-            self.clave = activa, encima, w, esc
+        if not self.opciones:
+            self.cajas, self.clave = [], None
+            return
+        if (activa, encima, w, esc, tuple(self.opciones)) != self.clave:
+            self.clave = activa, encima, w, esc, tuple(self.opciones)
             self._pintar(activa, encima, w, esc)
         self.t.use(9)
-        self.pr["t"], self.pr["r"] = 9, (-1, -1, 2, self.alto / h * 2)
+        self.pr["t"], self.pr["r"] = 9, (-1, -1 + self.margen / h * 2, 2, self.alto / h * 2)
         self.ctx.disable(moderngl.DEPTH_TEST)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
@@ -198,15 +209,69 @@ def main():
     glfw.make_context_current(win)
     glfw.swap_interval(1)
     ctx = moderngl.create_context()
-    D, rot, bot, cola = Dibujante(ctx), Rotulo(ctx), Botones(ctx), queue.Queue()
+    D, rot, bot, cola = Dibujante(ctx), Rotulo(ctx), Botones(ctx, {k: r for k, (r, _) in ANIMACIONES.items()}), queue.Queue()
+    pes = Botones(ctx, {})
     A = avatar()
     B = A or cuerpo()
     from .cuerpo import PARTES
     fig = Figura(D, B, B.huesos)
-    WC = np.eye(len(PARTES), dtype=np.float32)[B.parte]
-    fig.poner("cuerpo", B.V, B.F, WC, color=A.piel if A else (.75, .62, .52, 1))
+    WC = None
+
+    def maniqui():
+        """El cuerpo desnudo, con los huesos del avatar actual."""
+        nonlocal WC
+        fig.C, fig.J, WC = B, B.huesos, np.eye(len(PARTES), dtype=np.float32)[B.parte]
+        fig.poner("cuerpo", B.V, B.F, WC, color=A.piel if A else (.75, .62, .52, 1))
+    maniqui()
     st = dict(giro=25., alto=8., dist=11.5, foco=np.array([0, .1, 0.]), meta=None, toca=0., sucio=True, raton=None, nombre="Robloxropa", texto="Esperando la próxima prenda",
-              anima="quieto", t0=0., encima=None, abajo=None)
+              anima="quieto", t0=0., encima=None, abajo=None, diseno=None, espera=None, mirado=0., rehace=None, fallo=False)
+
+    def elegir(n):
+        """Cambia de pestaña sin parar la animación."""
+        st["diseno"], st["sucio"], st["toca"] = n, True, time.time()
+        if conjuntos.al_dia(n, conjuntos.leer().get(n, [])):
+            st["espera"] = None
+            try:
+                aplicar(*conjuntos.cargar(n))
+                return
+            except Exception:
+                pass
+        fig.recortar(0)                                  # que no se quede puesta la ropa de la pestaña anterior
+        maniqui()
+        st["espera"], st["nombre"] = n, n
+        st["texto"] = "No se pudo preparar este diseño: pídele a la IA que lo revise" if st["fallo"] else "Poniéndole la ropa a tu avatar… (la primera vez tarda un poco)"
+        if st["rehace"] is None and not st["fallo"]:     # otro proceso la viste, para que la ventana no se congele
+            fl = 0x08000000 | 0x00000200 if os.name == "nt" else 0
+            st["rehace"] = subprocess.Popen([sys.executable, "-m", "ropa.vestir", n], cwd=str(RAIZ), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, creationflags=fl)
+
+    def vigilar(t):
+        """Mira de vez en cuando si hay pestañas nuevas, si cambió el avatar o si ya está lista la que se espera."""
+        nonlocal A, B
+        if t - st["mirado"] < .7:
+            return
+        st["mirado"] = t
+        try:
+            a = avatar()
+        except (OSError, ValueError, KeyError):          # medidas a medio escribir
+            a = A
+        if a is not A:
+            A, B = a, a or cuerpo()
+            fig.recortar(0)
+            maniqui()
+            st["sucio"] = True
+            if st["diseno"] in conjuntos.leer():
+                elegir(st["diseno"])
+        L = conjuntos.leer()
+        if list(L) != list(pes.opciones):
+            pes.opciones, st["sucio"] = {k: k for k in L}, True
+        p = st["rehace"]
+        if p is not None and p.poll() is not None:
+            st["rehace"], st["fallo"] = None, p.returncode != 0
+            if st["espera"]:
+                elegir(st["espera"])
+        elif st["espera"] in L and conjuntos.al_dia(st["espera"], L[st["espera"]]):
+            elegir(st["espera"])
 
     def aplicar(c, m):
         q = c["que"]
@@ -221,6 +286,8 @@ def main():
                 st["anima"], st["t0"], st["sucio"] = c["anima"], time.time(), True
             return
         st["nombre"], st["texto"] = c.get("nombre", st["nombre"]), c.get("texto", st["texto"])
+        if q in ("tela", "prenda"):
+            st["diseno"], st["espera"] = st["nombre"], None
         if "CV" in m:
             fig.poner("cuerpo", m["CV"], m["CF"], WC if len(WC) == len(m["CV"]) else None, color=tuple(float(v) for v in m["piel"]))
         if q == "tela" and "F" in m or q == "prenda":
@@ -237,13 +304,22 @@ def main():
     def b_en(w, x, y):
         fw, fh = glfw.get_framebuffer_size(w)
         ww, wh = glfw.get_window_size(w)
-        return bot.en(x * fw / max(ww, 1), y * fh / max(wh, 1), fh)
+        x, y = x * fw / max(ww, 1), y * fh / max(wh, 1)
+        k = bot.en(x, y, fh)
+        if k:
+            return "anima", k
+        k = pes.en(x, y, fh)
+        return ("diseno", k) if k else None
 
     def boton(w, b, a, mods):
         x, y = glfw.get_cursor_pos(w)
         k = b_en(w, x, y)
         if a == glfw.PRESS and k:
-            st["anima"], st["t0"], st["sucio"] = k, time.time(), True
+            if k[0] == "diseno":
+                st["fallo"] = False
+                elegir(k[1])
+            else:
+                st["anima"], st["t0"], st["sucio"] = k[1], time.time(), True
             return
         st["raton"] = (x, y) if a == glfw.PRESS else None
         st["toca"] = time.time()
@@ -261,15 +337,27 @@ def main():
         st["dist"] = float(np.clip(st["dist"] * .9 ** dy, 2, 34))
         st["toca"], st["sucio"], st["meta"] = time.time(), True, None
 
+    def tecla(w, k, sc, a, mods):
+        L = list(pes.opciones)
+        if a == glfw.PRESS and L and k in (glfw.KEY_LEFT, glfw.KEY_RIGHT):
+            i = L.index(st["diseno"]) if st["diseno"] in L else (-1 if k == glfw.KEY_RIGHT else 0)
+            elegir(L[(i + (1 if k == glfw.KEY_RIGHT else -1)) % len(L)])
+        elif a == glfw.PRESS and glfw.KEY_1 <= k <= glfw.KEY_9 and k - glfw.KEY_1 < len(L):
+            elegir(L[k - glfw.KEY_1])
+
     def ensucia(*a):
         st["sucio"] = True
     glfw.set_mouse_button_callback(win, boton)
     glfw.set_cursor_pos_callback(win, mover)
     glfw.set_scroll_callback(win, rueda)
+    glfw.set_key_callback(win, tecla)
     glfw.set_framebuffer_size_callback(win, ensucia)
     glfw.set_window_refresh_callback(win, ensucia)
     ultima = ESTADO / "vista.npz"
-    if ultima.exists():                                # al abrirla sola enseña lo último que se hizo
+    vigilar(time.time())
+    if pes.opciones:                                   # con diseños guardados, empieza por el primero
+        elegir(next(iter(pes.opciones)))
+    elif ultima.exists():                                # al abrirla sola enseña lo último que se hizo
         try:
             z = np.load(ultima)
             aplicar(json.loads(str(z["cab"])), {k: z[k] for k in z.files if k != "cab"})
@@ -286,6 +374,7 @@ def main():
             except (KeyError, ValueError, TypeError):
                 pass
         t = time.time()
+        vigilar(t)
         dt, t0 = min(t - t0, .1), t
         w, h = glfw.get_framebuffer_size(win)
         if mini or not w or not h:
@@ -308,11 +397,16 @@ def main():
         fig.doblar(*de_animacion(st["anima"], t - st["t0"], fig.J))
         st["abajo"] = st["anima"]
         a, b = math.radians(st["giro"]), math.radians(st["alto"])
-        r = st["dist"] * max(1, .92 * h / w)
-        ojo = st["foco"] + r * np.array([math.sin(a) * math.cos(b), math.sin(b), math.cos(a) * math.cos(b)])
-        D.dibujar(ctx.screen, (w, h), ojo, st["foco"])
+        tapa = min((bot.alto + pes.alto * bool(pes.opciones)) / h, .5) * .8
+        r = st["dist"] * max(1 / (1 - tapa), .92 * h / w)
+        foco = st["foco"] - [0, r * TAN * tapa, 0]        # sube la figura para que los botones no tapen los pies
+        ojo = foco + r * np.array([math.sin(a) * math.cos(b), math.sin(b), math.cos(a) * math.cos(b)])
+        D.dibujar(ctx.screen, (w, h), ojo, foco)
         rot.dibujar(st["nombre"], st["texto"], w, h, glfw.get_window_content_scale(win)[0])
-        bot.dibujar(st["anima"], st["encima"], w, h, glfw.get_window_content_scale(win)[0])
+        esc, enc = glfw.get_window_content_scale(win)[0], st["encima"] or (None, None)
+        bot.dibujar(st["anima"], enc[1] if enc[0] == "anima" else None, w, h, esc)
+        pes.margen = bot.alto                            # las pestañas de diseños, justo encima de las animaciones
+        pes.dibujar(st["diseno"], enc[1] if enc[0] == "diseno" else None, w, h, esc)
         glfw.swap_buffers(win)
     glfw.terminate()
 
