@@ -215,13 +215,11 @@ def main():
     B = A or cuerpo()
     from .cuerpo import PARTES
     fig = Figura(D, B, B.huesos)
-    WC = None
 
     def maniqui():
         """El cuerpo desnudo, con los huesos del avatar actual."""
-        nonlocal WC
-        fig.C, fig.J, WC = B, B.huesos, np.eye(len(PARTES), dtype=np.float32)[B.parte]
-        fig.poner("cuerpo", B.V, B.F, WC, color=A.piel if A else (.75, .62, .52, 1))
+        fig.C, fig.J = B, B.huesos
+        fig.poner("cuerpo", B.V, B.F, np.eye(len(PARTES), dtype=np.float32)[B.parte], color=A.piel if A else (.75, .62, .52, 1))
     maniqui()
     st = dict(giro=25., alto=8., dist=11.5, foco=np.array([0, .1, 0.]), meta=None, toca=0., sucio=True, raton=None, nombre="Robloxropa", texto="Esperando la próxima prenda",
               anima="quieto", t0=0., encima=None, abajo=None, diseno=None, espera=None, mirado=0., rehace=None, fallo=False)
@@ -236,10 +234,13 @@ def main():
                 return
             except Exception:
                 pass
-        fig.recortar(0)                                  # que no se quede puesta la ropa de la pestaña anterior
-        maniqui()
+        try:                                             # mientras tanto, la vista anterior de este mismo diseño
+            aplicar(*conjuntos.cargar(n))
+        except Exception:
+            fig.recortar(0)                              # que no se quede puesta la ropa de la pestaña anterior
+            maniqui()
         st["espera"], st["nombre"] = n, n
-        st["texto"] = "No se pudo preparar este diseño: pídele a la IA que lo revise" if st["fallo"] else "Poniéndole la ropa a tu avatar… (la primera vez tarda un poco)"
+        st["texto"] = "No se pudo preparar este diseño: pídele a la IA que lo revise" if st["fallo"] else "Ajustándolo a tu avatar… (la primera vez tarda uno o dos minutos)"
         if st["rehace"] is None and not st["fallo"]:     # otro proceso la viste, para que la ventana no se congele
             fl = 0x08000000 | 0x00000200 if os.name == "nt" else 0
             st["rehace"] = subprocess.Popen([sys.executable, "-m", "ropa.vestir", n], cwd=str(RAIZ), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -289,7 +290,10 @@ def main():
         if q in ("tela", "prenda"):
             st["diseno"], st["espera"] = st["nombre"], None
         if "CV" in m:
-            fig.poner("cuerpo", m["CV"], m["CF"], WC if len(WC) == len(m["CV"]) else None, color=tuple(float(v) for v in m["piel"]))
+            b = next((b for b in (B, cuerpo()) if len(b.V) == len(m["CV"])), None)      # la vista puede ser del maniquí oficial
+            if b is not None:
+                fig.C, fig.J = b, b.huesos
+            fig.poner("cuerpo", m["CV"], m["CF"], np.eye(len(PARTES), dtype=np.float32)[b.parte] if b is not None else None, color=tuple(float(v) for v in m["piel"]))
         if q == "tela" and "F" in m or q == "prenda":
             if q == "tela":
                 fig.poner("p", m["V"], m["F"], m.get("W"), color=(*c.get("color", (.6, .63, .7)), 1))
