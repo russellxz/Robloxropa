@@ -25,13 +25,15 @@ def vista_interior(e, lado):
     if bajo >= -1.78:
         raise ValueError("La vista interior requiere un pantalón largo")
     caida = e.get("caida_interior", 0.)
-    alturas = np.array([-.335, -.585, -.859, -1.17, -1.39, (-1.39 + bajo)/2, bajo - caida, bajo - caida + .014])
+    corta = bool(e.get("vista_corta"))                   # sólo tapa la ingle, hasta medio muslo: más abajo colgaría al sentarse
+    alturas = np.array([-.335, -.50, -.66, -.80, -.94, -1.06, -1.17, -1.156] if corta else
+                       [-.335, -.585, -.859, -1.17, -1.39, (-1.39 + bajo)/2, bajo - caida, bajo - caida + .014])
     z = np.array([-.507, -.265, 0., .265, .507])
     i, j = np.indices((len(alturas), len(z)))
     y = alturas[i]
     retorno = .068 if e.get("vuelta_bajo") else .268
-    x = np.array([-.108, -.108, -.108, .004, .004, .004, .004, retorno])[i]
-    x += np.array([0., 0., 0., .09, .13, .14, .15, .13])[i] * (z[j]/z[-1])**4
+    x = np.array([-.108, -.108, -.108, -.085, -.05, -.015, .004, .03] if corta else [-.108, -.108, -.108, .004, .004, .004, .004, retorno])[i]
+    x += np.array([0., 0., 0., .03, .05, .07, .09, .09] if corta else [0., 0., 0., .09, .13, .14, .15, .13])[i] * (z[j]/z[-1])**4
     cara = np.stack([lado * x, y, z[j]], -1).reshape(-1, 3)
     doblez = np.zeros_like(cara).reshape(i.shape + (3,))
     doblez[:-1, :, 0] = lado * .021
@@ -41,7 +43,7 @@ def vista_interior(e, lado):
     doblez[-2:, :, 1] = .017
     V = np.vstack([cara, cara + doblez.reshape(-1, 3)])
     w = _pesos(V, "pantalon", pierna=np.full(len(V), lado))
-    freno = np.array([.0, .0, .0, .046, .105, .19, .224, .0])[i] * np.array([.24, .84, 1., .84, .24])[j]
+    freno = np.array([.0, .0, .0, *([.0] * 4 if corta else [.046, .105, .19, .224]), .0])[i] * np.array([.24, .84, 1., .84, .24])[j]
     f = np.r_[freno.ravel(), np.zeros(len(cara))]
     w *= 1 - f[:, None]
     w[:, PARTES.index("LowerTorso")] += f

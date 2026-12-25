@@ -286,6 +286,18 @@ class Solido:
             D = np.zeros((M.shape[1], 3))
             D[ori] = P - antes
             self.x = x = x + M @ D                       # la tela fina sigue el arreglo: de ella salen los adornos y las texturas
+        if any(self.volteado) and e.get("forro_doble"):      # la solapa va por encima del pecho, sin que la tela de debajo la atraviese
+            antes = P
+            P = self._levantar_solapa(P, F)
+            D = np.zeros((M.shape[1], 3))
+            D[ori] = P - antes
+            self.x = x = x + M @ D
+        if e.get("espalda_lisa") and base == "superior":
+            antes = P
+            P = self._alisar_espalda(P, F, off[ori], e["espalda_lisa"], e.get("ajuste", "avatar") == "avatar")
+            D = np.zeros((M.shape[1], 3))
+            D[ori] = P - antes
+            self.x = x = x + M @ D
         if callable(extras):
             extras = extras(x)
         amplio = e.get("corte_amplio") and base == "pantalon"
@@ -370,10 +382,15 @@ class Solido:
             calca = (np.abs(sisa) < .16) & (P[:, 1] < cuerpo().huesos["LeftUpperArm"][1] - .10) & (P[:, 1] > cuerpo().huesos["LeftUpperArm"][1] - .62)
         calca &= ~fina
         doble = bool(amplio or e.get("pelo") or e.get("refuerzo_sisa")) and len(F) <= obj
+        if e.get("forro_doble") is not None:             # se puede forzar por prenda
+            doble = bool(e["forro_doble"]) and len(F) <= obj
         if doble:
             # Misma diagonal, mismos pesos y espesor corto en todos los pliegues.
             # Así el forro no tiende puentes entre vértices de poses distintas.
-            Vi, Fi = P - N * min(g, .012), F[:, ::-1]
+            Vi, Fi = P - N * np.where(fina, min(g, .018 if e.get("forro_tela") else .012), min(g, .012))[:, None], F[:, ::-1]
+            if e.get("forro_tela"):
+                d, gr_ = simul.distancia(B.sdf, B.org, B.PASO, Vi)
+                Vi = Vi + gr_ * np.maximum(.006 - d, 0)[:, None]
             calca[:] = True
         else:
             Pi = ajustar(Pi, F, ~fijo & ~fina, 6)
@@ -452,6 +469,8 @@ class Solido:
         uu[inv] = uvi.reshape(-1, 2)
         FUi = inv.reshape(-1, 3) + len(UV)
         UV = np.vstack([UV, uu])
+        if doble and e.get("forro_tela"):                # el forro lleva el dibujo de la tela que tiene delante: si asoma en un pliegue, no se ve
+            FUi = FUo[:, ::-1]
         # 5. normales por zona
         Ni = normales(self.V, Fi)[n0:]
         nb1 = np.cross(self.V[b] - self.V[a], self.V[re[a]] - self.V[a]) * -1
@@ -479,6 +498,9 @@ class Solido:
                 W[:, i] += d
                 W[:, j] -= d
             W = podar(W)
+        if e.get("hombro_movil") and base == "superior":
+            from .hombro import repartir
+            W = podar(repartir(P, F, W))
         Wi = W[us]
         ft_m = self.manga[qp[ft]]
         for lado in (True, False):
@@ -522,6 +544,53 @@ class Solido:
             w = self.W[[np.linalg.norm(self.V[:n0] - z["ancla"], axis=1).argmin()]]
             self.W = np.vstack([self.W, np.repeat(w, len(z["V"]), 0)])
         self.extras = list(extras)
+
+    def _levantar_solapa(self, P, F, aire=.034):
+        fina = np.zeros(len(P), bool)
+        for nodo, v in zip(self.nodo, self.volteado):
+            if v:
+                fina[nodo[nodo >= 0]] = True
+        Fs, Fp = F[fina[F].all(1)], F[~fina[F[:, 0]]].astype(np.int32)
+        bar = np.vstack([np.eye(3), np.full((1, 3), 1 / 3), [[.5, .5, 0], [0, .5, .5], [.5, 0, .5]]])
+        cerca, P = Piernas(None), P.copy()
+        for _ in range(10):
+            Np = normales(P, F)
+            X = np.einsum("sk,fka->fsa", bar, P[Fs]).reshape(-1, 3)
+            q, c, _ = cerca(X, P, Fp, None)
+            m = Np[Fp[c]].mean(1)
+            m /= np.linalg.norm(m, axis=1, keepdims=True)
+            h = aire - ((X - q) * m).sum(1)
+            h = np.where((np.linalg.norm(X - q, axis=1) < .12) & (h > 0), h, 0).reshape(-1, len(bar), 1)
+            ac, w = np.zeros_like(P), np.zeros((len(P), 1))
+            for k in range(3):
+                np.add.at(ac, Fs[:, k], (m.reshape(-1, len(bar), 3) * h * bar[None, :, k:k + 1]).sum(1))
+                np.add.at(w, Fs[:, k], ((h > 0) * bar[None, :, k:k + 1]).sum(1))
+            P += ac / np.maximum(w, 1e-9)
+        B = cuerpo()
+        for _ in range(3):
+            d, g = simul.distancia(B.sdf, B.org, B.PASO, P)
+            P = P + g * (np.maximum(.030 - d, 0) * fina)[:, None]
+        return P
+
+    def _alisar_espalda(self, P, F, off, fuerza, avatar):
+        """Quita los pliegues de la espalda, donde va el dibujo.  Con el avatar de la persona, además compensa el escalón que hace su cuerpo
+        (medido en Studio: avatar/relieve_superior.npz, saliente por |x| e y de la plantilla)."""
+        from . import calibra
+        w = np.zeros(len(P))
+        for p, nodo in zip(self.pat.paneles, self.nodo):
+            if p.info["tipo"] == "torso" and p.info["lado"] < 0:
+                n = nodo[nodo >= 0]
+                w[n] = 1
+        E, B = aristas_quads(self._quads), cuerpo()
+        w[geom.aristas_borde(F).ravel()] = 0
+        w *= np.clip((.70 - np.abs(P[:, 0])) / .16, 0, 1) * fuerza
+        P = suavizar(P, E, (w * .7)[:, None], 14)
+        if avatar:
+            P = P - np.outer(w * calibra.relieve(P), [0, 0, 1])
+        for _ in range(3):
+            d, g = simul.distancia(B.sdf, B.org, B.PASO, P)
+            P = P + g * (np.maximum(off - d, 0) * (w > 0))[:, None]
+        return P
 
     def _despejar(self, P, F, base, ori, holgura=.014):
         """Dobla prenda y cuerpo en varias posturas y aparta la tela (en reposo) allí donde el cuerpo la atravesaría."""

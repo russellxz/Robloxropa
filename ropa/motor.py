@@ -30,14 +30,14 @@ DETALLES = {
 # qué hay que rehacer cuando cambia cada opción (lo que no aparece aquí obliga a cortar el patrón de nuevo)
 SOLO_TEXTURA = {"tela", "tela_puno", "colores", "estampado", "franjas", "rayas_puno", "graficos", "bolsillos", "textura", "pespunte", "fuerza_pliegues", "fuerza_relieve",
                 "fuerza_sombra", "arrugas_finas", "num_botones", "bragueta", "pretina_elastica", "cuello_elastico", "nota", "zonas", "puno_rayas", "tela_manga", "tela_cuello", "botones_presion", "mate"}
-SOLO_MALLA = {"ajuste", "despejar", "alinear", "cadena", "broches", "suavidad", "cordones", "cordon_largo", "tirador", "cargo", "lazo", "remaches", "broche_radio"}
+SOLO_MALLA = {"ajuste", "despejar", "alinear", "cadena", "broches", "suavidad", "cordones", "cordon_largo", "tirador", "cargo", "lazo", "remaches", "broche_radio", "forro_doble", "forro_tela", "hombro_movil", "vista_corta", "espalda_lisa"}
 SOLO_SIMULA = {"rigidez", "semilla", "segundos", "presion", "grosor"}
 OPCIONALES = dict(ajuste="avatar", despejar=True, alinear=False, vuelo_lateral=0., vuelo_frente=.62, cierra_bajo=0., volumen=0., fuelles=0, fuelle_alto=0., fuelle_giro=.35, curva_bajo=1., fondo=1., solapa_pretina=False, trabillas=None, cadena=False, broches=False, pelo=None,
                   cremallera_diagonal=None, puno_abotonado=False, tamano_puntada=1., suavidad=2, cordon_largo=.55, tirador=.27, presion=0., tela_puno="canale", pespunte=True, fuerza_pliegues=1., fuerza_relieve=1.,
                   fuerza_sombra=1., arrugas_finas=1., num_botones=6, bragueta=True, pretina_elastica=False, cuello_elastico=True, apertura=.10, vuelo=0., nota="")
 OPCIONALES.update(corte_amplio=False, hueco=.012, zonas=None, puno_rayas=None, tela_manga=None, tela_cuello=None, botones_presion=False, mate=0., broche_radio=None, cargo=None, lazo=False, remaches=None, solapa_ancho=.30,
                   refuerzo_sisa=False, vista_interior=False, caida_interior=0.)
-OPCIONALES.update(solapas=False, vuelta_bajo=False, rayas_puno=None)
+OPCIONALES.update(hombro_movil=False, vista_corta=False, forro_doble=None, forro_luz=None, forro_tela=False, espalda_lisa=0., solapas=False, vuelta_bajo=False, rayas_puno=None)
 PASOS = ["patron", "simular", "construir", "texturizar"]
 
 
@@ -275,7 +275,7 @@ class Prenda:
                             raise Fallo(f"Con el forro completo hay {total} triángulos. Reduce filas o adornos para no superar {valida.MAX_TRI}.")
                     return piezas
                 self.S = S = solido.Solido(self.pat, self.alta, self.x, self.e, adornos,
-                                           presupuesto=valida.MAX_TRI if vista else 3950)
+                                           presupuesto=valida.MAX_TRI if vista or self.e.get("forro_doble") else 3950)
                 if self.abierta:                         # la malla terminada va en la postura de la plantilla, la de las jaulas
                     from .gl import normales
                     S.V = solido.reposo(S.V, S.W)

@@ -160,6 +160,20 @@ def cadena(C, N, ancho, r, paso):
 METAL = dict(clave="metal", metal=1., rugosidad=.28)
 
 
+def _por_dentro(pieza, x, F, N, hueco=.035):
+    """Mete bajo la tela los vértices de una pieza de refuerzo que asomarían por fuera."""
+    from . import geom
+    F = np.asarray(F, np.int32)
+    k = next(k for k in ("V", "x") if k in pieza)
+    P = np.array(pieza[k], float)
+    q, c, _ = geom.cercano(P, np.asarray(x, float), F, np.full(len(P), -1), np.zeros(len(F), np.int64))
+    n = N[F[c]].mean(1)
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
+    fuera = ((P - q) * n).sum(1) > -hueco
+    P[fuera] = (q - n * hueco)[fuera]
+    return dict(pieza, **{k: P})
+
+
 class Sitio:
     """Localiza puntos de la tela simulada por panel y coordenadas en studs."""
 
@@ -248,7 +262,7 @@ def crear(e, pat, alta, x):
             # debe contener también el extremo del brazo situado sobre su eje.
             centros = a + np.array([-.55, .04, .52, 1.04])[:, None] * eje
             centros[:, 0] += np.sign(a[0]) * .044
-            panel = tubo(centros, [.344, .38, .4, .312], 12)
+            panel = _por_dentro(tubo(centros, [.344, .38, .4, .312], 12), x, alta.F, S.N)
             out.append(dict(panel, ancla=centros[1], hueso=hueso, clave="manga", rugosidad=.82))
     if e.get("puno_abotonado"):
         for p in pat.paneles:

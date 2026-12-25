@@ -49,11 +49,87 @@ def leer(fotos, rangos, placa, centro, escala, base, zona):
     return P, Q
 
 
+def leer_fino(fotos, rx, ry, placa, centro, escala, base="superior", ancho=.86, paso=.01, crudo=None):
+    """Tronco con detalle: fotos[cara][i][j], cara f o b, pintadas con X en rx[i] e Y en ry[j] (rangos solapados, coordenadas de Studio).
+    Guarda dos rejillas (delante y detrás) de la plantilla a la foto; lo que la tela esconde en un pliegue se rellena entre sus dos orillas."""
+    from scipy.ndimage import gaussian_filter
+    n, (a, b, c, d) = 9, placa
+    im = lambda f: np.asarray(Image.open(f).convert("RGB"), float)
+    I = im(fotos["f"][0][0])
+    C = np.array([[I[int(d - (j + .5) * (d - b) / n) - 3:int(d - (j + .5) * (d - b) / n) + 4, int(a + (i + .5) * (c - a) / n) - 3:int(a + (i + .5) * (c - a) / n) + 4].mean((0, 1))
+                   for j in range(n)] for i in range(n)])
+    m = 401
+    fi = np.stack([zoom(C[..., k], m / n, order=1, grid_mode=False) for k in range(3)], -1)
+    m = fi.shape[0]
+    T = cKDTree(fi.reshape(-1, 3))
+    gx, gy = np.arange(-ancho, ancho + 1e-6, paso), np.arange(min(map(min, ry)), max(map(max, ry)) + 1e-6, paso)
+    sal = {}
+    for cara, lado in (("f", 1), ("b", -1)):
+        X, Y, wx, wy, todo = 0, 0, 0, 0, True
+        for i in range(len(rx)):
+            for j in range(len(ry)):
+                J = im(fotos[cara][i][j])
+                k = J.reshape(-1, 3).astype(np.int64) @ [65536, 256, 1]
+                un, inv = np.unique(k, return_inverse=True)      # muchos píxeles repiten color: se busca cada uno una vez
+                dd, q = T.query(np.stack([un >> 16, un >> 8 & 255, un & 255], 1).astype(float))
+                dd, q = dd[inv.ravel()], q[inv.ravel()]
+                u, v = np.unravel_index(q, (m, m))
+                u, v = median_filter((u / (m - 1)).reshape(J.shape[:2]), 3), median_filter((v / (m - 1)).reshape(J.shape[:2]), 3)
+                todo = todo & (dd.reshape(J.shape[:2]) < 12)
+                pu, pv = np.clip(np.minimum(u - .012, .988 - u) / .03, 0, 1), np.clip(np.minimum(v - .012, .988 - v) / .03, 0, 1)
+                X, wx = X + pu * (rx[i][0] + u * (rx[i][1] - rx[i][0])), wx + pu
+                Y, wy = Y + pv * (ry[j][0] + v * (ry[j][1] - ry[j][0])), wy + pv
+        ok = todo & (wx > .3) & (wy > .3)
+        yy, xx = np.nonzero(ok)
+        x, y = -(X[ok] / wx[ok]), Y[ok] / wy[ok]             # el importador gira la malla media vuelta
+        k = np.abs(x) < ancho
+        if crudo is not None:
+            crudo[cara] = (xx[k], yy[k], x[k], y[k])
+        x, y, Q = x[k], y[k], np.stack([lado * (xx[k] - centro) / escala, -yy[k] / escala], 1)
+        cel = np.round((x + ancho) / paso).astype(int) * 100000 + np.round((y - gy[0]) / paso).astype(int)
+        o = np.argsort(cel, kind="stable")
+        ks, ini = np.unique(cel[o], return_index=True)
+        fin = np.r_[ini[1:], len(o)]
+        A, w = np.zeros((len(gx), len(gy), 2)), np.zeros((len(gx), len(gy)))
+        for c0, i0, i1 in zip(ks, ini, fin):
+            if i1 - i0 > 1:
+                A[c0 // 100000, c0 % 100000], w[c0 // 100000, c0 % 100000] = np.median(Q[o[i0:i1]], 0), min(i1 - i0, 12)
+        G = np.stack(np.meshgrid(gx, gy, indexing="ij"), -1)
+        for tope in (.30, .12, .06):                         # se ajusta de lo grueso a lo fino y se tiran los puntos de otras capas de tela
+            m0 = w > 0
+            B = np.c_[np.ones(m0.sum()), G[m0]]
+            cf = np.linalg.lstsq(B * w[m0][:, None], A[m0] * w[m0][:, None], rcond=None)[0]
+            g = cf[0] + G @ cf[1:]
+            for sg in (16, 8, 4, 2.4):
+                r = (A - g) * w[..., None]
+                g = g + np.stack([gaussian_filter(r[..., e], sg) for e in (0, 1)], -1) / (gaussian_filter(w, sg) + (1e-4 if sg > 4 else .8))[..., None]
+            w = np.where(np.linalg.norm(A - g, axis=-1) < tope, w, 0)
+        sal[cara] = g.astype(np.float32)
+    np.savez_compressed(RUTA / f"calibra_{base}.npz", f=sal["f"], b=sal["b"], x0=-ancho, y0=gy[0], paso=paso)
+    _cache.clear()
+    return sal
+
+
 def _datos(base):
     if base not in _cache:
         f = RUTA / f"calibra_{base}.npz"
-        _cache[base] = _tabla(np.load(f), CX[base]) if f.exists() else None
+        z = np.load(f) if f.exists() else None
+        _cache[base] = None if z is None else {k: z[k] for k in z.files} if "paso" in z.files else _tabla(z, CX[base])
     return _cache[base]
+
+
+def _rejilla(X, D):
+    """vista() con las rejillas de leer_fino."""
+    x0, y0, p = float(D["x0"]), float(D["y0"]), float(D["paso"])
+    n, m = D["f"].shape[:2]
+    u, v = np.clip((X[:, 0] - x0) / p, 0, n - 1.001), np.clip((X[:, 1] - y0) / p, 0, m - 1.001)
+    i, j = u.astype(int), v.astype(int)
+    f, g = (u - i)[:, None], (v - j)[:, None]
+    en = lambda A: (A[i, j] * (1 - f) + A[i + 1, j] * f) * (1 - g) + (A[i, j + 1] * (1 - f) + A[i + 1, j + 1] * f) * g
+    s = np.clip((X[:, 2] - .05) / .16, -1, 1)
+    q = np.where(s[:, None] > 0, en(D["f"]), en(D["b"]))
+    fuera = np.sign(X[:, 0]) * np.maximum(np.abs(X[:, 0]) + x0, 0) * 1.5      # las mangas siguen de largo
+    return np.stack([q[:, 0] + fuera, q[:, 1] + np.minimum(X[:, 1] - y0, 0) * 2, s], 1)
 
 
 CX = dict(pantalon=.35, superior=0.)                     # centro del tubo en la plantilla
@@ -92,13 +168,28 @@ def _tabla(z, cx):
     return np.stack(out, -1), lo, hi, cx
 
 
+def relieve(X, base="superior"):
+    """Cuánto hay que sacar (+) o meter (-) la espalda en cada punto para que en el avatar de la persona quede sin escalones."""
+    from scipy.interpolate import RegularGridInterpolator
+    f = RUTA / f"relieve_{base}.npz"
+    if not f.exists():
+        return np.zeros(len(X))
+    z = np.load(f)
+    g = RegularGridInterpolator((z["x"], z["y"]), z["d"], bounds_error=False, fill_value=0.)
+    return g(np.stack([np.abs(X[:, 0]), X[:, 1]], 1))
+
+
 def hay(base):
     return _datos(base) is not None
 
 
 def vista(X, base):
     """Para cada punto X de la plantilla: posición en la foto del avatar (x hacia su izquierda, y hacia arriba; studs del avatar) y cara (1 delante, -1 detrás)."""
-    T, lo, hi, cx = _datos(base)
+    D = _datos(base)
+    return _rejilla(X, D) if isinstance(D, dict) else _vista(X, *D)
+
+
+def _vista(X, T, lo, hi, cx):
     a, y = _polar(X, cx)
     u = (a / (2 * np.pi) % 1) * NA - .5
     v = np.clip((y - lo) / (hi - lo) * NY - .5, 0, NY - 1.001)

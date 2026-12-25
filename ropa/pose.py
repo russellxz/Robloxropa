@@ -47,6 +47,15 @@ def _brazos(t):
     return dict(LeftUpperArm=(0, 0, 165 * k), RightUpperArm=(0, 0, -165 * k)), 0.
 
 
+def _saltar(t):
+    f = (t / 1.3) % 1
+    v = max(0., np.sin(np.pi * np.clip((f - .18) / .60, 0, 1)))            # en el aire
+    g = np.exp(-((f - .10) / .07) ** 2) + np.exp(-((f - .86) / .07) ** 2)  # se agacha al despegar y al caer
+    return dict(LeftUpperLeg=(-38 * v - 45 * g, 0, 5), RightUpperLeg=(-8 * v - 45 * g, 0, -5), LeftLowerLeg=(55 * v + 80 * g, 0, 0), RightLowerLeg=(22 * v + 80 * g, 0, 0),
+                LeftUpperArm=(25 * g, 0, 8 + 130 * v), RightUpperArm=(25 * g, 0, -8 - 130 * v), LeftLowerArm=(-15, 0, 0), RightLowerArm=(-15, 0, 0),
+                UpperTorso=(12 * g, 0, 0)), 1.1 * v - .45 * g
+
+
 def _bailar(t):
     a, b = _onda(t, 1.), _onda(t, 2.)
     f = 22 + 16 * abs(a)
@@ -59,7 +68,7 @@ def _bailar(t):
 
 # movimientos para la ventana: nombre → (rótulo, función del tiempo que da los giros y cuánto sube el cuerpo)
 ANIMACIONES = {
-    "quieto": ("Quieto", lambda t: ({}, 0.)), "caminar": ("Caminar", _caminar), "correr": ("Correr", _correr),
+    "quieto": ("Quieto", lambda t: ({}, 0.)), "caminar": ("Caminar", _caminar), "correr": ("Correr", _correr), "saltar": ("Saltar", _saltar),
     "saludar": ("Alzar la mano", _saludar), "brazos": ("Brazos arriba", _brazos), "bailar": ("Bailar", _bailar),
     "sentarse": ("Sentarse", lambda t: (POSES["sentado"], 0.)),
     "natural": ("De pie", lambda t: (POSES["natural"], 0.)),

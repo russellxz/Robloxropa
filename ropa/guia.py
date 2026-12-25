@@ -31,11 +31,14 @@ SUPERIOR = """# Parte de arriba (camiseta, camisa, sueter, sudadera, chaqueta, v
 - holgura, holgura_bajo: separación del cuerpo · manga_extra, largo_extra, ancho_extra: proporción de tela de más
 - rigidez 0-1 (seda .25, algodón .45, lona .7) · grosor .02-.05 · presion (0-1, aire dentro: plumífero) · semilla · segundos (simulación)
 - cordones (true/false) y cordon_largo para capuchas
+- hombro_movil: true en chaquetas; reparte los pesos del hombro mirando once posturas de brazo para que no se rompa al alzarlo, correr o bailar
+- forro_doble, forro_tela (forro de la misma tela, pegado), forro_luz: por dentro de chaquetas abiertas
 - columnas, filas_*: resolución de la malla; súbelas solo si `validar` deja margen hasta 4000 triángulos"""
 
 PANTALON = """# Pantalon y short
 - cintura: altura Y de la cintura · largo_y: altura Y del bajo (-2.02 tobillo, -1.5 pirata, -1.05 short) · tiro_extra: tiro caído
 - holgura, holgura_bajo (campana si es mucho mayor), globo (abombado, cargo o jogger) · puno_pierna (alto del puño, jogger .12) · ajuste_puno
+- vista_corta: true en pantalones muy anchos (el forro solo entra un poco por el bajo) · caida_interior: hueco entre las perneras
 - pretina: alto · pretina_elastica (true/false) · bragueta (true/false) · largo_extra, ancho_extra: arrugas · rigidez, grosor, semilla"""
 
 FALDA = """# Falda
@@ -56,6 +59,9 @@ TEXTURAS = """# Texturas (cambiarlas no repite la simulación)
   y además vivo (color del cordoncillo), acolchado {{"paso", "eje": x|y}}, relieve, metal, t: [de, a], encima (sobre los puños)
 - puno_rayas: [[de, a, "#.."], ...] rayas del canalé (0 a 1) · tela_manga, tela_cuello · botones_presion (true/false) · mate (0-1, quita brillo) · colores.puno_manga
 - graficos con "tipo": "imagen" y "archivo" (PNG con transparencia, ruta dentro del proyecto; `python -m ropa.calco` recorta uno de una foto propia) y "neon": "#.." (tubo encendido)
+  Con "vista": true, x, y, ancho y alto son fracciones del alto de la prenda tal como se ve puesta, y "cara" es frente o detras. En detras un texto necesita "espejo": true
+- ajuste: "avatar" coloca los dibujos según el cuerpo de la persona (avatar/calibra_*.npz); "plantilla", según el cuerpo oficial: usa esta para lo que se vende
+- espalda_lisa: 0 a 1; alisa la espalda para que un logotipo grande se lea (con ajuste "avatar" descuenta además los pliegues que hace la jaula de ese cuerpo)
 - piezas con volumen: cargo (bolsillo con solapa), lazo (cordón de la cintura), remaches, broche_radio
 - pespunte (true/false), fuerza_pliegues, fuerza_relieve, fuerza_sombra, arrugas_finas: 0 a 2
 - textura: 256, 512, 1024 (recomendado) o 2048"""

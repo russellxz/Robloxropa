@@ -165,7 +165,7 @@ def peluche(x, y, s):
     f = q - np.floor(q)                                  # cada mechón nace hundido y acaba en punta
     m, h, p = ruido(u * 20, y * 4.5, s, 2), ruido(u * 60, y * 9, s + 1, 2), ruido(u * 130, y * 17, s + 2, 2)
     r = .34 * m + .36 * h + .30 * p
-    return r * .026 + f * .008, .74 + .46 * r + .10 * f + .14 * (p - .5), .95 + 0 * r
+    return r * .015 + f * .0015, .76 + .46 * r + .06 * f + .16 * (p - .5), .97 + 0 * r
 
 
 def napa(x, y, s):

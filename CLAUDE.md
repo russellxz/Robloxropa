@@ -54,13 +54,15 @@ PRUEBA FINAL
 Añadido por la IA; lo de arriba son las instrucciones originales. Además: el MCP es **local**, también lo usa ChatGPT/Codex, y no se usan agentes sin permiso.
 
 ## Tres conjuntos Santo Vice (25 dic 2026) — LO ACTUAL
-- Pedido de la persona: Fuego, Varsity y Ocaso (chaqueta y pantalón cada uno), iguales a sus fotos y **con sus logotipos** (Santo Vice, Vice Club son suyos), una pestaña por conjunto en la ventana, y copias de su avatar en el mapa de prueba con la ropa puesta.
-- Se modelaron en una sesión en la nube, **sin su PC ni Studio**. Las seis pasan `validar` y el FBX se relee bien. Las prendas, `conjuntos.json` y `referencias/` van en un zip aparte (el repositorio es público): se descomprime en la raíz del proyecto.
-- **Falta, y solo se puede en su PC:**
-  1. Verlas sobre su avatar: se hicieron en el maniquí oficial. Con `avatar/medidas.json` las pestañas se visten solas; ahí hay que juzgar los dibujos (la espalda se estrecha en su cuerpo) y corregir.
-  2. Importar los seis FBX en su mapa de prueba, copiar su avatar («MiAvatar») y ejecutar `studio/probar_conjuntos.lua` (sin probar). Importar como modelo local; **antes de subir algo a Roblox, preguntar**.
-  3. Pasar `ValidateUGCAccessoryAsync` a las seis.
-- Puntos débiles: entre 16% y 29% de caras que se atraviesan (Roblox no publica el límite), las chaquetas dejan fuera de la jaula del 17% al 22% de los vértices, y la axila de la varsity se ve forzada con los brazos del todo en alto.
+- Pedido de la persona: Fuego, Varsity y Ocaso (chaqueta y pantalón cada uno), iguales a sus fotos y **con sus logotipos** (Santo Vice y Vice Club son suyos), una pestaña por conjunto en la ventana y copias de su avatar en el mapa de prueba con la ropa puesta. Autorizó importar en privado para probar; publicar, vender y gastar Robux lo hace la persona.
+- **Cada prenda tiene dos versiones**: la de tienda (`ajuste: "plantilla"`: FuegoChaqueta, FuegoPantalon, VarsityChaqueta, VarsityPantalon, Ocaso2Chaqueta, Ocaso2Pantalon) y la R15 (`ajuste: "avatar"`: `<Fuego|Varsity|Ocaso><Chaqueta|Pantalon>R15`), con los dibujos colocados para su cuerpo. La R15 es la que enseñan la ventana y las copias de su avatar. OcasoChaqueta y OcasoPantalon (sin el 2) son de ChatGPT.
+- **Comprobado en Studio el 25 dic**: las 12 pasan `ValidateUGCAccessoryAsync`. Las R15 se vieron sobre su avatar y las de tienda sobre un cuerpo bloque y uno delgado, en Play, con las animaciones oficiales (caminar, correr, saltar, saludar, bailar, sentarse). Hombros enteros y logotipos legibles. El botón «Ponerme este conjunto» viste al jugador.
+- Lo que arregló los hombros: `hombro_movil` (`ropa/hombro.py`, pesos calculados con once posturas). Lo que arregló el logotipo de la espalda: `espalda_lisa` más `calibra.relieve` (la jaula de su cuerpo hace dos pliegues en la espalda) y el renglón «NIGHT CLUB» condensado en `referencias/espalda*_r15.png`.
+- Escena: `studio/probar_conjuntos.lua`. En edición las prendas de `PruebaRopa.Prendas` van **sin anclar** (el validador rechaza las ancladas); el guion las ancla en Play, porque si no caen al vacío.
+- Si una prenda sale gris en Studio, puede ser una imagen que Roblox aceptó pero no sirve: volver a subir el mismo archivo no cambia nada (reutiliza la imagen). Hay que cambiar un píxel y subirlo otra vez.
+- Puntos débiles: chaquetas cortas, así que al inclinarse asoma cintura por detrás; costura de la sisa algo angulosa con el brazo en alto; al bailar la punta del codo toca el costado; FuegoPantalon tiene 20.7% de caras que se atraviesan; la jaula deja fuera entre el 10% y el 15% de los vértices.
+- Riesgo de moderación: las tres rayas blancas paralelas de las mangas de Fuego recuerdan a Adidas, y «Night Club» puede llamar la atención.
+- Falta: que la persona lo vea, guarde el mapa y publique (lista en `prendas/PUBLICAR_Santo_Vice.md`, fuera de Git).
 
 ## Hecho y comprobado en su equipo
 - Las 9 prendas y los 8 accesorios rígidos se generan; las prendas pasan el validador propio.
@@ -96,6 +98,6 @@ Añadido por la IA; lo de arriba son las instrucciones originales. Además: el M
 - En cuerpos estrechos los dibujos de la espalda se estrechan con la tela.
 
 ## Mapa del código (`ropa/`)
-cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · zonas (bloques, vivos, acolchados, bolsillo cargo, lazo) · dibujos y calco (logotipos desde fotos) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · avatar (maniquí de la persona) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · conjuntos y vestir (pestañas de la ventana) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
+cuerpo (maniquí, huesos, campo de distancias) · malla y prendas (patrones) · tipos (valores de partida) · simul (tela XPBD) · solido (malla cerrada, forro, UV, pesos) · geom · telas y textura (horneado) · zonas (bloques, vivos, acolchados, bolsillo cargo, lazo) · dibujos y calco (logotipos desde fotos) · extras (tirador, cordones) · rigido (accesorios) · pose (dobla la prenda con el esqueleto) · hombro (pesos del hombro en movimiento) · avatar (maniquí de la persona) · calibra (dónde cae cada dibujo en un cuerpo) · jaula · valida · exporta y fbx · gl (dibujo) · ventana y enlace (vista en vivo, 127.0.0.1:47853) · conjuntos y vestir (pestañas de la ventana) · motor (sesión de trabajo) · guia (texto de `ayuda`) · servidor (MCP).
 
 Entorno: `~/.robloxropa/venv` (fuera de OneDrive). Reinstalar: `python instalar.py`. Pruebas: `python -m unittest discover tests`.

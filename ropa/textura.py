@@ -464,6 +464,7 @@ def hornear(S, cam, tam=1024):
         vis[:, 2] = (P[:, 1] - P[:, 1].min()) / np.ptp(P[:, 1])
     ps = np.full((R, R), -1, np.int16)
     buf = np.zeros((R, R, 22), np.float32)
+    lisa = None
     s = np.arange(k) / k
     for q, (p, G, X2, uvn) in enumerate(zip(pat.paneles, alta.rej, S.planos, S.uvn)):
         def sube(A):
@@ -479,10 +480,17 @@ def hornear(S, cam, tam=1024):
         db = np.insert(np.cumsum(p.lv, 0), 0, 0, 0)
         jj, ii = np.meshgrid(np.arange(G.shape[0]) / k, np.arange(G.shape[1]) / k, indexing="ij")
         n = Nh[G] * (-1 if S.volteado[q] else 1)
+        ao_, cur_, apr_ = ao[G], cur[G], apr[G]
+        if e.get("espalda_lisa") and p.info["tipo"] == "torso" and p.info["lado"] < 0:      # sin arrugas pintadas debajo del dibujo
+            w = np.clip((.72 - np.abs(x[G][..., 0])) / .2, 0, 1) * e["espalda_lisa"]
+            if lisa is None:
+                lisa = normales(suavizar(x, alta.E, .5, 60), alta.F)
+            n = n * (1 - w)[..., None] + lisa[G] * w[..., None]
+            ao_, cur_, apr_ = ao_ * (1 - w) + np.maximum(ao_, .93) * w, cur_ * (1 - w), apr_ * (1 - w)
         if p.info["tipo"] == "pierna":                       # la trama sigue sin saltos desde la cadera
             cx = cx + _seguir(pat, S.planos, p, X2, k)
         at = np.concatenate([cx, ii[..., None], jj[..., None], dl[..., None], (dl[:, -1:] - dl)[..., None], db[..., None], (db[-1:] - db)[..., None],
-                             n, ao[G][..., None], cur[G][..., None] * (-1 if S.volteado[q] else 1), apr[G][..., None],
+                             n, ao_[..., None], cur_[..., None] * (-1 if S.volteado[q] else 1), apr_[..., None],
                              *[(dl - dl[:, [int(round(c_ * k))]])[..., None] for c_ in p.info.get("centros", (p.nu / 2,) * 2)], vis[G]], -1)
         I = np.arange(G.size).reshape(G.shape)
         T = np.vstack([np.stack([I[:-1, :-1], I[:-1, 1:], I[1:, 1:]], -1).reshape(-1, 3), np.stack([I[:-1, :-1], I[1:, 1:], I[1:, :-1]], -1).reshape(-1, 3)])
@@ -520,7 +528,7 @@ def hornear(S, cam, tam=1024):
         if q == len(pat.paneles):
             X, Y = xx[m] / R / S.escala, yy[m] / R / S.escala
             h_, k_, r_ = telas.felpa(X, Y, 3)
-            col[m], rug[m] = pon["forro"] * (.62 * k_)[:, None], r_
+            col[m], rug[m] = pon["forro"] * ((.62 if e.get("forro_luz") is None else e["forro_luz"]) * k_)[:, None], r_
         else:
             z = S.extras[q - len(pat.paneles) - 1]
             n = telas.ruido(xx[m] / 9., yy[m] / 9., q, 3)
@@ -637,7 +645,7 @@ def _pintar(L, p, e, pon, apr):
     elif t == "cuello":
         tela = e.get("tela_cuello") or tela
     L.tela(tela, q, giro=t == "cuello" and tela not in ("canale",))
-    ac = e.get("arrugas_finas", 1.) * (.35 if tela == "saten" else 1.)
+    ac = (1 - .85 * e.get("espalda_lisa", 0.) if t == "torso" and p.info["lado"] < 0 else 1.) * e.get("arrugas_finas", 1.) * {"saten": .35, "peluche": .12}.get(tela, 1.)      # el satén y el pelo no se arrugan fino
     r = np.abs(telas.ruido(L.x * 4.5, L.y * 13, L.s + 3, 3) - .5) * 2         # arrugas finas donde la tela se comprime
     L.h += (1 - r) ** 5 * (.0025 + .040 * np.clip(apr, 0, .3)) * ac
     L.h += (telas.ruido(L.x * 3, L.y * 3.5, L.s + 4, 3) - .5) * .022 * ac
